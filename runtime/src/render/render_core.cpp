@@ -2608,13 +2608,24 @@ void RenderCore::render_frame_on_thread(FrameChunk& chunk) {
                 walk_list(entry.data, entry.before != nullptr ? &entry.before->data : nullptr, core::WalkTime{});
                 if (eye == 0) {
                     if (render_stereo_.auto_convergence && std::isfinite(stereo_nearest_w_)) {
-                        // Eased from picture to picture, and at once across a cut (twice nearer or farther).
+                        // The nearest drawn thing changes from picture to picture (a bush, a particle, an item leaving the view), so the
+                        // plane follows it slowly. A far jump is taken at once only when it has held for a while (a cut, not a
+                        // flicker), and a first measure is taken as it is.
                         const float target = stereo::auto_distance_for(render_stereo_, stereo_nearest_p00_, stereo_nearest_w_);
                         if (target > 0.0f) {
                             const float held = stereo_auto_distance_;
-                            stereo_auto_distance_ = held <= 0.0f || target > held * 2.0f || target < held * 0.5f
-                                                        ? target
-                                                        : held + (target - held) * 0.15f;
+                            if (held <= 0.0f) {
+                                stereo_auto_distance_ = target;
+                                stereo_auto_far_ = 0u;
+                            } else if (target > held * 2.0f || target < held * 0.5f) {
+                                if (++stereo_auto_far_ >= 20u) {
+                                    stereo_auto_distance_ = target;
+                                    stereo_auto_far_ = 0u;
+                                }
+                            } else {
+                                stereo_auto_far_ = 0u;
+                                stereo_auto_distance_ = held + (target - held) * 0.03f;
+                            }
                         }
                     }
                     const DisplayTexture* left = display_pictures_.latest();
