@@ -802,9 +802,6 @@ static void apply_mouse_look(HWND hwnd, bool front_lost = false) noexcept {
     act_mouse_look(hwnd, s_mouse_look.update(window), was_held);
 }
 
-// Stereoscopic 3D hotkeys while a 3D mode is on and no menu has the key: Ctrl and Left or Right the separation, Ctrl and
-// Up or Down the convergence, Ctrl and Page Up or Page Down the HUD depth; Alt instead of Ctrl takes bigger steps. The
-// config is saved with each press (a small file). True where the key was used.
 // Tells the taskbar that this window is full screen (or not): the shell decides from the window's size and focus when it
 // is activated, and a window that was activated while still cloaked (it opens hidden and is shown from its first picture)
 // leaves the taskbar over its bottom edge until the player alt-tabs. Runs on the window's own thread.
@@ -825,6 +822,9 @@ void mark_fullscreen_window(HWND hwnd, bool fullscreen) noexcept {
     }
 }
 
+// Stereoscopic 3D hotkeys while a 3D mode is on and no menu has the key: Ctrl and Left or Right the separation, Ctrl and
+// Up or Down the convergence, Ctrl and Page Up or Page Down the HUD depth; Alt instead of Ctrl takes bigger steps. The
+// config is saved with each press (a small file). True where the key was used.
 bool stereo_hotkey(WPARAM key) {
     if (!kStereoBackend) {
         return false;
