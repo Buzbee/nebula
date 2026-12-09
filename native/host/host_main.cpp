@@ -4463,13 +4463,14 @@ uint32_t svc_input_read(void*, uint32_t player, NebulaInputDevice* device, Nebul
         const galaxy::input::PlayerInput input =
             gRemoteMotion.read(galaxy::input::tilt::section_of(gTiltSection.load(std::memory_order_relaxed)), frame);
         *sample = input_sample(input);
+        const bool menu_has_remote = galaxy::host::native_settings_remote_input(input);
         for (int i = 0; i < 3; ++i) {
             sample->lean[i] = frame.lean[i];
             sample->sub_lean[i] = frame.sub_lean[i];
         }
         sample->spin_presses = frame.spin_presses;
         sample->sub_spin_presses = frame.sub_spin_presses;
-        if (local_input_held()) *sample = rest_input_sample();
+        if (local_input_held() || menu_has_remote) *sample = rest_input_sample();
         galaxy::luma_input::game_read(0u, sample, LUMA_INPUT_DEVICE_MOTION, main_motor(LUMA_INPUT_DEVICE_MOTION));
 #if defined(NEBULA_REAL_WIIMOTE)
         // Its motor is on or off: a strength is how often it is on (the game's, or a mod's when stronger).

@@ -63,6 +63,9 @@ void install_native_keyboard_capture_provider(
 void install_native_settings_pad_hooks(
     NativeSettingsVisibleProvider visible,
     NativeSettingsKeySink sink) noexcept;
+// A real Wii Remote's sample while the settings overlay or the HOME Menu shows: its D-pad, Nunchuk stick and buttons drive
+// the menu as a controller's do. True where the game should see the remote at rest.
+[[nodiscard]] bool native_settings_remote_input(const galaxy::input::PlayerInput& input);
 void publish_native_window_key_press(std::uint32_t key) noexcept;
 void clear_native_window_key_presses() noexcept;
 // Window-thread key level (down on WM_KEYDOWN, up on WM_KEYUP); cleared with

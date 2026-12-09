@@ -1225,6 +1225,34 @@ galaxy::input::PlayerInput native_game_input(
                             galaxy::input::tilt::section_of(tilt_section));
 }
 
+// A real Wii Remote while the settings overlay or the HOME Menu shows: its D-pad and the Nunchuk's stick move the focus,
+// A changes or chooses, B closes, 1 applies, 2 reverts, - and + switch pages, Home opens or closes the HOME Menu. The
+// remote is no pad (its reports come through the remote's own path), so it reaches the overlay's keys here. True where the
+// game should see a remote at rest.
+bool native_settings_remote_input(const galaxy::input::PlayerInput& input) {
+    namespace sp = galaxy::input::settings_pad;
+    const NativeSettingsVisibleProvider visible = g_native_settings_visible.load(std::memory_order_acquire);
+    if (visible == nullptr || !visible()) {
+        return false;
+    }
+    std::uint16_t word = 0u;
+    const galaxy::input::ButtonState& b = input.buttons;
+    if (b.up) word |= sp::kUp;
+    if (b.down) word |= sp::kDown;
+    if (b.left) word |= sp::kLeft;
+    if (b.right) word |= sp::kRight;
+    if (b.a) word |= sp::kA;
+    if (b.b) word |= sp::kB;
+    if (b.one) word |= sp::kY;
+    if (b.two) word |= sp::kX;
+    if (b.minus) word |= sp::kShoulderLeft;
+    if (b.plus) word |= sp::kShoulderRight;
+    if (b.home) word |= sp::kHome;
+    std::uint16_t game_word = word;
+    (void)route_native_settings_pad(game_word, input.stick_x, input.stick_y);
+    return true;  // a menu shows: the game's remote is at rest
+}
+
 void native_game_rumble(std::uint8_t strength, std::int32_t star_pointer_mode) noexcept {
     publish_rumble_for_mode(
         strength, star_pointer_mode >= 0 ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(star_pointer_mode))
