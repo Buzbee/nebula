@@ -546,7 +546,8 @@ private:
     void record_screenshot(const DisplayTexture& source, const galaxy::ContentViewport& content);
 
     // The two eyes into the window (stereo_shape.h): halves by the plain blit, the mixed modes by one pass.
-    void draw_stereo_picture(ID3D11RenderTargetView* target, const d3d11::Texture& right, const galaxy::ContentViewport& content);
+    void draw_stereo_picture(ID3D11RenderTargetView* target, const d3d11::Texture& right, const galaxy::ContentViewport& content,
+                             int window_width, int window_height, float content_aspect);
     stereo::Settings stereo_{};
     const DisplayTexture* stereo_left_ = nullptr;
     void draw_presented_picture(ID3D11RenderTargetView* target, const d3d11::Texture& picture, unsigned width, unsigned height,
