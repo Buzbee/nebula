@@ -813,6 +813,41 @@ static void apply_mouse_look(HWND hwnd, bool front_lost = false) noexcept {
     act_mouse_look(hwnd, s_mouse_look.update(window), was_held);
 }
 
+// Stereoscopic 3D hotkeys while a 3D mode is on and no menu has the key: Ctrl and Left or Right the separation, Ctrl and
+// Up or Down the convergence, Ctrl and Page Up or Page Down the HUD depth; Alt instead of Ctrl takes bigger steps. The
+// config is saved with each press (a small file). True where the key was used.
+bool stereo_hotkey(WPARAM key) {
+    if (!kStereoBackend) {
+        return false;
+    }
+    const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+    if (ctrl == alt) {
+        return false;
+    }
+    if (key != VK_LEFT && key != VK_RIGHT && key != VK_UP && key != VK_DOWN && key != VK_PRIOR && key != VK_NEXT) {
+        return false;
+    }
+    RenderConfig cfg = get_render_config_chosen();
+    if (cfg.stereo_mode == 0u) {
+        return false;
+    }
+    const int step = alt ? 5 : 1;
+    const auto bump = [](unsigned value, int delta, int low, int high) {
+        return static_cast<unsigned>(std::clamp(static_cast<int>(value) + delta, low, high));
+    };
+    if (key == VK_LEFT || key == VK_RIGHT) {
+        cfg.stereo_separation = bump(cfg.stereo_separation, key == VK_RIGHT ? step : -step, 0, 100);
+    } else if (key == VK_UP || key == VK_DOWN) {
+        cfg.stereo_convergence = bump(cfg.stereo_convergence, key == VK_UP ? step : -step, 0, 100);
+    } else {
+        cfg.stereo_hud_depth = std::clamp(cfg.stereo_hud_depth + (key == VK_PRIOR ? step : -step) * 4, -100, 100);
+    }
+    set_render_config(cfg);
+    save_render_config_to_file();
+    return true;
+}
+
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_GETMINMAXINFO && hidden_window_mode_enabled()) {
         // A window nobody sees is as large as its test asks: Windows holds a framed one to about the desktop's size, so a
@@ -1090,6 +1125,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         if (!menus && !galaxy::host::native_keyboard_capture_active()) {
+            if (stereo_hotkey(wp)) {
+                return 0;
+            }
             const UINT key = static_cast<UINT>(wp);
             const UINT mapped_shift = key == VK_SHIFT
                 ? MapVirtualKeyA(

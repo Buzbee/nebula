@@ -28,13 +28,15 @@ enum class Mode : std::uint8_t {
 
 struct Settings {
     Mode mode = Mode::Off;
-    float separation = 0.5f;     // 0 to 1: the eyes' distance, a share of kMaxSeparationNdc
-    float convergence = 0.5f;    // 0 to 1: the depth that shows at the screen, between the near and far planes
+    float separation = 0.5f;     // 0 to 1: the eyes' distance, a share of the most the eyes may be apart
+    float convergence = 0.5f;    // 0 to 1: the depth that shows at the screen (convergence_distance)
     bool auto_convergence = false;
-    float comfort_target = 0.5f; // 0 to 1: the nearest depth auto convergence keeps behind the screen's plane
+    float comfort_target = 0.5f; // 0 to 1: how far the nearest thing in a view may stand in front of the screen
+    float auto_distance = 0.0f;  // the renderer's measure for auto convergence (game units; 0 none yet)
     float hud_depth = 0.0f;      // -1 to 1: the HUD's disparity, as a share of the separation (+ in front)
-    float gamma = 1.0f;          // 0.5 to 2.5: applied to the picture of each eye before an anaglyph or a lens mix
-    float ghost_reduction = 0.0f;// 0 to 1: how much of the other eye's channel an anaglyph removes
+    float gamma = 1.0f;          // 1 to 2: the 3D gamma lift of the output, in^(1/gamma), as Conker's
+    float ghost_contrast = 1.0f; // 0.5 to 1: the output's range squeezed toward mid-grey (1 off), as Conker's
+    float black_floor = 0.0f;    // 0 to 0.2: the output's black lifted by this much (0 off)
     bool swap_eyes = false;
 };
 
@@ -53,9 +55,11 @@ inline constexpr float kMaxSeparationNdc = 0.06f;
     s.separation = clamp01(s.separation);
     s.convergence = clamp01(s.convergence);
     s.comfort_target = clamp01(s.comfort_target);
-    s.ghost_reduction = clamp01(s.ghost_reduction);
+    s.ghost_contrast = std::isfinite(s.ghost_contrast) ? std::clamp(s.ghost_contrast, 0.5f, 1.0f) : 1.0f;
+    s.black_floor = std::isfinite(s.black_floor) ? std::clamp(s.black_floor, 0.0f, 0.2f) : 0.0f;
+    s.auto_distance = std::isfinite(s.auto_distance) ? std::max(s.auto_distance, 0.0f) : 0.0f;
     s.hud_depth = std::isfinite(s.hud_depth) ? std::clamp(s.hud_depth, -1.0f, 1.0f) : 0.0f;
-    s.gamma = std::isfinite(s.gamma) ? std::clamp(s.gamma, 0.5f, 2.5f) : 1.0f;
+    s.gamma = std::isfinite(s.gamma) ? std::clamp(s.gamma, 1.0f, 2.0f) : 1.0f;
     return s;
 }
 
@@ -79,12 +83,6 @@ inline constexpr float kMaxSeparationNdc = 0.06f;
     return sign * half * d * 2.0f;
 }
 
-// The convergence that keeps the nearest depth `nearest01` at the comfort target's disparity: the nearest point sits
-// `comfort_target` of the separation in front of the screen, the rest behind it.
-[[nodiscard]] inline float auto_convergence_for(const Settings& s, float nearest01) noexcept {
-    return clamp01(clamp01(nearest01) + s.comfort_target * 0.5f);
-}
-
 // The HUD's shift for an eye: its disparity, the share of the maximum separation it asks for.
 [[nodiscard]] inline float hud_shift_ndc(const Settings& s, int eye) noexcept {
     const float sign = (eye == 0) != s.swap_eyes ? 1.0f : -1.0f;
@@ -99,7 +97,26 @@ inline constexpr float kFarthestConvergence = 4000.0f;
 inline constexpr float kMaxEyeOffset = 40.0f;
 
 [[nodiscard]] inline float convergence_distance(const Settings& s) noexcept {
-    return kNearestConvergence + clamp01(s.convergence) * (kFarthestConvergence - kNearestConvergence);
+    const float chosen = kNearestConvergence + clamp01(s.convergence) * (kFarthestConvergence - kNearestConvergence);
+    // Auto convergence only ever brings the screen's plane in, never past the convergence the player chose.
+    return s.auto_convergence && s.auto_distance > 0.0f ? std::min(chosen, s.auto_distance) : chosen;
+}
+
+// The shift in NDC of the nearest thing in front of the screen that auto convergence allows: the comfort target's share of
+// this, for one eye.
+inline constexpr float kMaxPopOutNdc = 0.03f;
+
+// The convergence distance that keeps a thing `nearest_w` away (in the view's w) within the comfort target's pop out for
+// this separation, for a projection of x scale `p00`: its shift 1/w - 1/D times p00 times the eye's offset is
+// comfort * kMaxPopOutNdc, solved for D. 0 where nothing is known or the eyes do not move.
+[[nodiscard]] inline float auto_distance_for(const Settings& s, float p00, float nearest_w) noexcept {
+    const float half = 0.5f * s.separation * 2.0f * kMaxEyeOffset * 0.5f;
+    if (!(nearest_w > 1.0f) || !(p00 > 0.0f) || !(half > 0.0f) || !std::isfinite(nearest_w)) {
+        return 0.0f;
+    }
+    const float allowed = clamp01(s.comfort_target) * kMaxPopOutNdc / (p00 * half);  // 1/w - 1/D at most
+    const float inverse = 1.0f / nearest_w - allowed;
+    return inverse > 1.0f / kFarthestConvergence ? 1.0f / inverse : kFarthestConvergence;
 }
 
 // What an eye changes in a perspective view's projection: its eye space moves by `translate_x` along x before the
@@ -184,25 +201,18 @@ struct Rgb {
     float r = 0.0f, g = 0.0f, b = 0.0f;
 };
 
-// An eye's colour after the 3D gamma (the picture is taken to a power before the mix, as Conker's does, and back).
-[[nodiscard]] inline Rgb apply_gamma(Rgb c, float gamma) noexcept {
-    const float g = std::clamp(gamma, 0.5f, 2.5f);
-    return {std::pow(std::max(c.r, 0.0f), g), std::pow(std::max(c.g, 0.0f), g), std::pow(std::max(c.b, 0.0f), g)};
-}
+// Red-cyan: the left eye's red, the right eye's green and blue.
+[[nodiscard]] inline Rgb anaglyph(Rgb left, Rgb right) noexcept { return {left.r, right.g, right.b}; }
 
-// Red-cyan: the left eye's red, the right eye's green and blue. Ghost reduction takes `ghost_reduction` of what each eye
-// shows in the other's channel away from it (the right eye's red leaks into the left's filter, and the reverse),
-// clamped at zero. `swap_eyes` has been applied by the caller.
-[[nodiscard]] inline Rgb anaglyph(Rgb left, Rgb right, float ghost_reduction, float gamma) noexcept {
-    const float k = clamp01(ghost_reduction);
-    left = apply_gamma(left, gamma);
-    right = apply_gamma(right, gamma);
-    // The part of the right eye's red the left's red filter lets through, and the left eye's cyan in the right.
-    const float red = std::max(left.r - k * right.r * 0.5f, 0.0f);
-    const float green = std::max(right.g - k * left.g * 0.5f, 0.0f);
-    const float blue = std::max(right.b - k * left.b * 0.5f, 0.0f);
-    const float inv = 1.0f / std::clamp(gamma, 0.5f, 2.5f);
-    return {std::pow(red, inv), std::pow(green, inv), std::pow(blue, inv)};
+// What the output of every mode goes through last (Conker's): the gamma lift, the squeeze toward mid-grey, the lifted black.
+[[nodiscard]] inline Rgb finish(Rgb c, const Settings& s) noexcept {
+    const auto channel = [&s](float v) {
+        v = std::pow(std::clamp(v, 0.0f, 1.0f), 1.0f / std::clamp(s.gamma, 1.0f, 2.0f));
+        v = (v - 0.5f) * std::clamp(s.ghost_contrast, 0.5f, 1.0f) + 0.5f;
+        const float floor = std::clamp(s.black_floor, 0.0f, 0.2f);
+        return v * (1.0f - floor) + floor;
+    };
+    return {channel(c.r), channel(c.g), channel(c.b)};
 }
 
 }  // namespace galaxy::render::stereo

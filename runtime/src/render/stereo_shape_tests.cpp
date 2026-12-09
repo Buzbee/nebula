@@ -47,12 +47,26 @@ int main() {
     check(st::eye_shift_ndc(t, 0, 0.1f) < 0.0f, "swap flips");
     check(std::fabs(st::eye_shift_ndc(t, 0, 0.0f)) <= st::kMaxSeparationNdc, "bounded by the maximum");
 
-    // Auto convergence.
+    // Auto convergence: with it off the chosen distance stands; on, it only comes in, and the nearest thing's shift stays
+    // within the comfort target's.
     st::Settings a;
+    a.separation = 1.0f;
+    a.convergence = 1.0f;
+    const float chosen = st::convergence_distance(a);
+    a.auto_convergence = true;
+    a.auto_distance = 100000.0f;
+    check(st::convergence_distance(a) == chosen, "auto never goes past the chosen distance");
+    a.comfort_target = 0.5f;
+    const float d = st::auto_distance_for(a, 1.2f, 300.0f);
+    check(d > 0.0f && d < chosen, "a near thing brings the plane in");
+    a.auto_distance = d;
+    const st::EyeView ev = st::eye_view(a, 0, 1.2f);
+    const float pop = 1.2f * ev.translate_x / 300.0f + ev.screen_shift;
+    check(near(pop, a.comfort_target * st::kMaxPopOutNdc, 1e-4f), "the nearest thing sits at the comfort target");
+    check(st::auto_distance_for(a, 1.2f, 0.0f) == 0.0f && st::auto_distance_for(a, 1.2f, 1e9f) > 0.0f, "unknown and far");
     a.comfort_target = 0.0f;
-    check(near(st::auto_convergence_for(a, 0.3f), 0.3f), "nearest at the screen");
-    a.comfort_target = 1.0f;
-    check(near(st::auto_convergence_for(a, 0.8f), 1.0f), "clamped at far");
+    const float zero = st::auto_distance_for(a, 1.2f, 300.0f);
+    check(near(zero, 300.0f, 0.5f), "comfort 0 puts the plane on the nearest thing");
 
     // Modes: every pixel has one eye (an anaglyph both); layout facts.
     const std::uint32_t W = 8, H = 4;
@@ -81,14 +95,21 @@ int main() {
     check(near(st::pick(st::Mode::SideBySide, 0, 0, 8, 4, false).u, 0.125f) &&
           near(st::pick(st::Mode::SideBySide, 7, 0, 8, 4, false).u, 0.875f), "sbs span");
 
-    // Anaglyph.
+    // Anaglyph and the output's finish.
     const st::Rgb L{1.0f, 0.5f, 0.25f}, R{0.2f, 0.8f, 0.6f};
-    const auto an = st::anaglyph(L, R, 0.0f, 1.0f);
+    const auto an = st::anaglyph(L, R);
     check(near(an.r, 1.0f) && near(an.g, 0.8f) && near(an.b, 0.6f), "red left, cyan right");
-    const auto gr = st::anaglyph(L, R, 1.0f, 1.0f);
-    check(gr.r < an.r && gr.g < an.g && gr.b < an.b && gr.r >= 0.0f, "ghost reduction lowers, stays >= 0");
-    const auto g2 = st::anaglyph(L, R, 0.0f, 2.0f);
-    check(near(g2.r, 1.0f, 1e-4f) && near(g2.g, 0.8f, 1e-4f), "gamma round trip");
+    st::Settings f;
+    const auto same = st::finish(L, f);
+    check(near(same.r, L.r) && near(same.g, L.g) && near(same.b, L.b), "defaults change nothing");
+    f.gamma = 2.0f;
+    check(near(st::finish({0.25f, 0.0f, 1.0f}, f).r, 0.5f) && st::finish({0.0f, 0.0f, 1.0f}, f).b == 1.0f, "gamma lifts the middle");
+    f.gamma = 1.0f;
+    f.ghost_contrast = 0.5f;
+    check(near(st::finish({1.0f, 0.0f, 0.5f}, f).r, 0.75f) && near(st::finish({1.0f, 0.0f, 0.5f}, f).g, 0.25f), "contrast squeezes");
+    f.ghost_contrast = 1.0f;
+    f.black_floor = 0.1f;
+    check(near(st::finish({0.0f, 1.0f, 0.5f}, f).r, 0.1f) && near(st::finish({0.0f, 1.0f, 0.5f}, f).g, 1.0f), "black floor lifts black");
 
     // HUD.
     st::Settings h;
