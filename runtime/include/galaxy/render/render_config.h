@@ -549,7 +549,7 @@ void set_movie_mod_folders(std::vector<std::filesystem::path> folders);
     s.gamma = static_cast<float>(std::clamp(cfg.stereo_gamma, 100u, 200u)) / 100.0f;
     s.ghost_contrast = static_cast<float>(std::clamp(cfg.stereo_contrast, 50u, 100u)) / 100.0f;
     s.black_floor = static_cast<float>(std::min(cfg.stereo_black_floor, 20u)) / 100.0f;
-    s.auto_convergence = cfg.stereo_auto_convergence;
+    s.auto_convergence = false;  // no setting turns it on: a saved config.ini's stereo_auto_convergence is not used
     s.comfort_target = static_cast<float>(std::min(cfg.stereo_comfort, 100u)) / 100.0f;
     return stereo::sanitize(s);
 }

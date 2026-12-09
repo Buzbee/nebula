@@ -143,17 +143,6 @@ std::vector<SettingsRow> display_page(const RenderConfig& render, const DisplayP
                                 draft.stereo_hud_depth = std::clamp(draft.stereo_hud_depth + delta * 5, -100, 100);
                             },
                             "HOW FAR IN FRONT OF THE SCREEN THE HUD SITS"});
-            rows.push_back({"3D AUTO CONVERGENCE", render.stereo_auto_convergence ? "ON" : "OFF",
-                            [](RenderConfig& draft, int) { draft.stereo_auto_convergence = !draft.stereo_auto_convergence; },
-                            "PULLS THE SCREEN'S PLANE IN SO CLOSE THINGS DO NOT POP OUT TOO FAR. NEVER PAST 3D CONVERGENCE"});
-            if (render.stereo_auto_convergence) {
-                std::snprintf(text, sizeof(text), "%u%%", render.stereo_comfort);
-                rows.push_back({"3D COMFORT TARGET", text,
-                                [](RenderConfig& draft, int delta) {
-                                    draft.stereo_comfort = static_cast<unsigned>(std::clamp(static_cast<int>(draft.stereo_comfort) + delta * 5, 0, 100));
-                                },
-                                "HOW FAR THE NEAREST THING MAY STAND IN FRONT OF THE SCREEN. 0 PUTS THE PLANE ON IT"});
-            }
             std::snprintf(text, sizeof(text), "%u.%02u", render.stereo_gamma / 100u, render.stereo_gamma % 100u);
             rows.push_back({"3D GAMMA", text,
                             [](RenderConfig& draft, int delta) {

@@ -885,6 +885,14 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // stay out of the way (a test's --no-focus run, a hidden one) is left as it is.
         if (host_window::borderless_active.load(std::memory_order_acquire) &&
             (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE) == 0 && IsWindowVisible(hwnd)) {
+            // The shell looks for a full screen window when the foreground window changes, and this one was foreground
+            // while still cloaked. Handing the foreground to the taskbar and straight back (what an alt-tab does) makes
+            // it look again.
+            if (GetForegroundWindow() == hwnd) {
+                if (const HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr); tray != nullptr) {
+                    (void)SetForegroundWindow(tray);
+                }
+            }
             (void)SetForegroundWindow(hwnd);
             (void)SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
             mark_fullscreen_window(hwnd, true);
