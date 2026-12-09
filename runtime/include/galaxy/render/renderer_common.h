@@ -142,6 +142,9 @@ inline constexpr unsigned kSceneConversionConstantCount = 7u;
 // HDR output's 2D layer written back into the float scene: t0 the layer as drawn, t1 the layer as it started; a pixel the
 // layer left as it started is discarded (the float scene keeps its light past white there), any other takes the layer's.
 [[nodiscard]] std::string_view layer_merge_shader_source() noexcept;
+// The stereoscopic 3D mix (stereo_shape.h): row, column and checkerboard interleaving and the red-cyan anaglyph of two
+// eye pictures (t0 left, t1 right), by the mode in its constants .
+[[nodiscard]] std::string_view stereo_compose_shader_source() noexcept;
 // The 2D layer's start without MSAA: the float scene ended at white into SV_Target0 (the layer) and SV_Target1 (its kept
 // start), one draw (SceneConversionShaderConstants, one pixel to one).
 [[nodiscard]] std::string_view layer_start_shader_source() noexcept;

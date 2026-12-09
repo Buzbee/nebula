@@ -95,6 +95,8 @@ struct RenderConfig {
     unsigned stereo_convergence  = 50;
     int      stereo_hud_depth    = 0;
     bool     stereo_swap_eyes    = false;
+    unsigned stereo_gamma        = 100;  // 50 to 250 percent: the 3D gamma of an anaglyph's mix
+    unsigned stereo_ghost        = 0;    // 0 to 100: an anaglyph's ghost reduction
 
     // The 2D layer (HUD, menus, text) renders at the window's resolution over the resampled 3D scene when the
     // internal resolution is lower. Off by default: the scene then takes two resamples (to the integer output
@@ -540,6 +542,8 @@ void set_movie_mod_folders(std::vector<std::filesystem::path> folders);
     s.convergence = static_cast<float>(std::min(cfg.stereo_convergence, 100u)) / 100.0f;
     s.hud_depth = static_cast<float>(std::clamp(cfg.stereo_hud_depth, -100, 100)) / 100.0f;
     s.swap_eyes = cfg.stereo_swap_eyes;
+    s.gamma = static_cast<float>(std::clamp(cfg.stereo_gamma, 50u, 250u)) / 100.0f;
+    s.ghost_reduction = static_cast<float>(std::min(cfg.stereo_ghost, 100u)) / 100.0f;
     return stereo::sanitize(s);
 }
 

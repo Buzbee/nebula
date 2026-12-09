@@ -723,7 +723,16 @@ void RenderCore::prepare_walk(ListData& now, ListData* before, const WalkTime& t
     for (std::uint32_t v = 0; v < list.view_count; ++v) {
         const core::ViewProjection& projection = walk_view_projections_[v];
         const float a = projection.matrix[0][0], b = projection.x_offset(), c = projection.matrix[1][1], d = projection.y_offset();
-        const float x_slack = std::fabs(a) * 0.01f + 0.01f, y_slack = std::fabs(c) * 0.01f + 0.01f;
+        float x_slack = std::fabs(a) * 0.01f + 0.01f;
+        const float y_slack = std::fabs(c) * 0.01f + 0.01f;
+        if (render_stereo_eye_ >= 0) {
+            // Stereoscopic 3D: the eye's view is shifted sideways, so what leaves the unshifted view's side may still show in
+            // it. The planes go through the eye's origin and cannot carry the shift; the slack takes it, for things from
+            // kStereoCullNear units away: the screen shift and the eye's parallax there.
+            const stereo::EyeView eye = stereo::eye_view(render_stereo_, render_stereo_eye_, a);
+            constexpr float kStereoCullNear = 100.0f;
+            x_slack += std::fabs(eye.screen_shift) + std::fabs(a * eye.translate_x) / kStereoCullNear;
+        }
         const float sides[4][3] = {{a, 0.0f, b - 1.0f - x_slack}, {-a, 0.0f, -b - 1.0f - x_slack},
                                    {0.0f, c, d - 1.0f - y_slack}, {0.0f, -c, -d - 1.0f - y_slack}};
         std::array<float, 16>& planes = walk_view_planes_[v];

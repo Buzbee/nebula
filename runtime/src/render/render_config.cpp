@@ -167,6 +167,8 @@ static void apply_kv(RenderConfig& cfg, const char* key, const char* val) {
     else if (std::strcmp(key, "stereo_separation") == 0) cfg.stereo_separation = std::min(parse_uint(val, cfg.stereo_separation), 100u);
     else if (std::strcmp(key, "stereo_convergence") == 0) cfg.stereo_convergence = std::min(parse_uint(val, cfg.stereo_convergence), 100u);
     else if (std::strcmp(key, "stereo_hud_depth") == 0) cfg.stereo_hud_depth = std::clamp(static_cast<int>(parse_uint(val, static_cast<unsigned>(cfg.stereo_hud_depth + 100)) ) - 100, -100, 100);
+    else if (std::strcmp(key, "stereo_gamma") == 0) cfg.stereo_gamma = std::clamp(parse_uint(val, cfg.stereo_gamma), 50u, 250u);
+    else if (std::strcmp(key, "stereo_ghost") == 0) cfg.stereo_ghost = std::min(parse_uint(val, cfg.stereo_ghost), 100u);
     else if (std::strcmp(key, "stereo_swap_eyes") == 0) cfg.stereo_swap_eyes = parse_bool(val, cfg.stereo_swap_eyes);
     else if (std::strcmp(key, "msaa_samples")   == 0) cfg.msaa_samples        = std::clamp(parse_uint(val, 1), 1u, 8u);
     else if (std::strcmp(key, "max_fps")        == 0) cfg.max_fps             = parse_frame_rate(val, cfg.max_fps);
@@ -275,6 +277,8 @@ static void clamp_render_config(RenderConfig& cfg) {
     cfg.stereo_separation = std::min(cfg.stereo_separation, 100u);
     cfg.stereo_convergence = std::min(cfg.stereo_convergence, 100u);
     cfg.stereo_hud_depth = std::clamp(cfg.stereo_hud_depth, -100, 100);
+    cfg.stereo_gamma = std::clamp(cfg.stereo_gamma, 50u, 250u);
+    cfg.stereo_ghost = std::min(cfg.stereo_ghost, 100u);
     cfg.anisotropic_filtering = std::clamp(cfg.anisotropic_filtering, 1u, 16u);
     cfg.aa_mode = std::min(cfg.aa_mode, 3u);
     cfg.smaa_quality = std::min(cfg.smaa_quality, 3u);
@@ -652,6 +656,8 @@ bool save_render_config_to_file() {
              << "stereo_convergence=" << cfg.stereo_convergence << '\n'
              << "stereo_hud_depth=" << (cfg.stereo_hud_depth + 100) << '\n'
              << "stereo_swap_eyes=" << (cfg.stereo_swap_eyes ? 1u : 0u) << '\n'
+             << "stereo_gamma=" << cfg.stereo_gamma << '\n'
+             << "stereo_ghost=" << cfg.stereo_ghost << '\n'
              << "anisotropic_filtering="
              << std::clamp(cfg.anisotropic_filtering, 1u, 16u) << '\n'
              << "curved_surfaces="

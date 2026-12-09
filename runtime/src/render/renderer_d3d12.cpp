@@ -2997,8 +2997,8 @@ void RendererD3D12::shutdown() {
     }
     frame_pass_heap_.shutdown();
     blit_pipeline_.Reset();
-    stereo_red_pipeline_.Reset();
-    stereo_cyan_pipeline_.Reset();
+    stereo_compose_pipeline_.Reset();
+    stereo_root_sig_.Reset();
     stereo_left_ = nullptr;
     s_conv_root_sig.Reset();
     conv_pipeline_.Reset();
@@ -6527,41 +6527,98 @@ bool RendererD3D12::stereo_present_wanted(bool black) const noexcept {
 
 void RendererD3D12::record_stereo_present(const DisplayTexture& right, D3D12_CPU_DESCRIPTOR_HANDLE back_rtv,
                                           const D3D12_VIEWPORT& vp) {
-    const auto make = [this](UINT8 mask, ComPtr<ID3D12PipelineState>& out) {
-        if (out) {
-            return;
-        }
-        const UtilityShaderBytes vs = utility_shader(UtilityShader::BlitVs);
-        const UtilityShaderBytes ps = utility_shader(UtilityShader::BlitPs);
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
-        pd.pRootSignature = s_blit_root_sig.Get();
-        pd.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
-        pd.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
-        pd.BlendState.RenderTarget[0].RenderTargetWriteMask = mask;
-        pd.SampleMask = UINT_MAX;
-        pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        pd.RasterizerState.DepthClipEnable = TRUE;
-        pd.DepthStencilState.DepthEnable = FALSE;
-        pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        pd.NumRenderTargets = 1;
-        pd.RTVFormats[0] = kBackbufferFormat;
-        pd.SampleDesc.Count = 1;
-        d3d_check(core::utility_pipeline(device_.Get(), pd, &out), "CreateStereoPSO");
-    };
-    const bool anaglyph = stereo_.mode == stereo::Mode::Anaglyph;
-    if (anaglyph) {
-        make(static_cast<UINT8>(D3D12_COLOR_WRITE_ENABLE_RED), stereo_red_pipeline_);
-        make(static_cast<UINT8>(D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE_BLUE), stereo_cyan_pipeline_);
-        constexpr float kBlack[4] = {0.0f, 0.0f, 0.0f, 1.0f};
-        command_list_->ClearRenderTargetView(back_rtv, kBlack, 0, nullptr);
-    }
+    (void)back_rtv;
     const DisplayTexture* eyes[2] = {stereo_left_, &right};
     if (stereo_.swap_eyes) {
         std::swap(eyes[0], eyes[1]);
     }
-    // Each eye's place in the picture's area `vp`: halves side by side (the cross-eyed order swaps them), halves stacked,
-    // or the whole of it (an anaglyph).
+    const auto view_of = [this](const DisplayTexture& picture, D3D12_CPU_DESCRIPTOR_HANDLE at) {
+        D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+        sd.Format = picture.texture->GetDesc().Format;
+        sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        sd.Texture2D.MipLevels = 1;
+        srv_ring_.write_view(at, picture.texture.Get(), sd);
+    };
+    srv_ring_.bind(command_list_.Get());
+    command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+    const bool mixed = stereo_.mode == stereo::Mode::RowInterleaved || stereo_.mode == stereo::Mode::ColumnInterleaved ||
+                       stereo_.mode == stereo::Mode::Checkerboard || stereo_.mode == stereo::Mode::Anaglyph;
+    if (mixed) {
+        // One pass over the whole picture reading both eyes (stereo_compose_shader_source).
+        if (!stereo_compose_pipeline_) {
+            D3D12_DESCRIPTOR_RANGE range{};
+            range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+            range.NumDescriptors = 2;
+            range.BaseShaderRegister = 0;
+            range.OffsetInDescriptorsFromTableStart = 0;
+            D3D12_ROOT_PARAMETER params[2]{};
+            params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+            params[0].DescriptorTable.NumDescriptorRanges = 1;
+            params[0].DescriptorTable.pDescriptorRanges = &range;
+            params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+            params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+            params[1].Constants.ShaderRegister = 0;
+            params[1].Constants.Num32BitValues = 5;
+            params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+            D3D12_STATIC_SAMPLER_DESC ss{};
+            ss.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+            ss.AddressU = ss.AddressV = ss.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+            ss.ShaderRegister = 0;
+            ss.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+            D3D12_ROOT_SIGNATURE_DESC rsd{};
+            rsd.NumParameters = 2;
+            rsd.pParameters = params;
+            rsd.NumStaticSamplers = 1;
+            rsd.pStaticSamplers = &ss;
+            ComPtr<ID3DBlob> blob, err;
+            d3d_check(D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err), "SerializeStereoRS");
+            d3d_check(device_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                                                   IID_PPV_ARGS(&stereo_root_sig_)),
+                      "CreateStereoRS");
+            const UtilityShaderBytes vs = utility_shader(UtilityShader::BlitVs);
+            const UtilityShaderBytes ps = utility_shader(UtilityShader::StereoComposePs);
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
+            pd.pRootSignature = stereo_root_sig_.Get();
+            pd.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
+            pd.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+            pd.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+            pd.SampleMask = UINT_MAX;
+            pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+            pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+            pd.RasterizerState.DepthClipEnable = TRUE;
+            pd.DepthStencilState.DepthEnable = FALSE;
+            pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+            pd.NumRenderTargets = 1;
+            pd.RTVFormats[0] = kBackbufferFormat;
+            pd.SampleDesc.Count = 1;
+            d3d_check(core::utility_pipeline(device_.Get(), pd, &stereo_compose_pipeline_), "CreateStereoComposePSO");
+        }
+        const DescriptorRing::Table tbl = srv_ring_.allocate(2);
+        view_of(*eyes[0], tbl.cpu);
+        D3D12_CPU_DESCRIPTOR_HANDLE second = tbl.cpu;
+        second.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        view_of(*eyes[1], second);
+        const float gamma = std::clamp(stereo_.gamma, 0.5f, 2.5f);
+        const std::uint32_t constants[5] = {static_cast<std::uint32_t>(stereo_.mode),
+                                            static_cast<std::uint32_t>(vp.TopLeftX), static_cast<std::uint32_t>(vp.TopLeftY),
+                                            std::bit_cast<std::uint32_t>(gamma),
+                                            std::bit_cast<std::uint32_t>(stereo::clamp01(stereo_.ghost_reduction))};
+        const D3D12_RECT clip{static_cast<LONG>(vp.TopLeftX), static_cast<LONG>(vp.TopLeftY),
+                              static_cast<LONG>(vp.TopLeftX + vp.Width), static_cast<LONG>(vp.TopLeftY + vp.Height)};
+        command_list_->SetGraphicsRootSignature(stereo_root_sig_.Get());
+        command_list_->SetPipelineState(stereo_compose_pipeline_.Get());
+        command_list_->SetGraphicsRootDescriptorTable(0, tbl.gpu);
+        command_list_->SetGraphicsRoot32BitConstants(1, 5, constants, 0);
+        command_list_->RSSetViewports(1, &vp);
+        command_list_->RSSetScissorRects(1, &clip);
+        command_list_->DrawInstanced(3, 1, 0, 0);
+        return;
+    }
+
+    // Each eye's place in the picture's area `vp`: halves side by side (the cross-eyed order swaps them) or stacked,
+    // each drawn by the plain blit.
     const auto place = [&vp](unsigned eye, stereo::Mode mode) {
         D3D12_VIEWPORT out = vp;
         switch (mode) {
@@ -6582,23 +6639,14 @@ void RendererD3D12::record_stereo_present(const DisplayTexture& right, D3D12_CPU
         }
         return out;
     };
-    srv_ring_.bind(command_list_.Get());
     command_list_->SetGraphicsRootSignature(s_blit_root_sig.Get());
-    command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    command_list_->SetPipelineState(blit_pipeline_.Get());
     for (unsigned eye = 0; eye < 2u; ++eye) {
-        const DisplayTexture& picture = *eyes[eye];
         const DescriptorRing::Table tbl = srv_ring_.allocate(1);
-        D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
-        sd.Format = picture.texture->GetDesc().Format;
-        sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-        sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        sd.Texture2D.MipLevels = 1;
-        srv_ring_.write_view(tbl.cpu, picture.texture.Get(), sd);
+        view_of(*eyes[eye], tbl.cpu);
         const D3D12_VIEWPORT area = place(eye, stereo_.mode);
         const D3D12_RECT clip{static_cast<LONG>(area.TopLeftX), static_cast<LONG>(area.TopLeftY),
                               static_cast<LONG>(area.TopLeftX + area.Width), static_cast<LONG>(area.TopLeftY + area.Height)};
-        command_list_->SetPipelineState(anaglyph ? (eye == 0u ? stereo_red_pipeline_.Get() : stereo_cyan_pipeline_.Get())
-                                                 : blit_pipeline_.Get());
         command_list_->SetGraphicsRootDescriptorTable(0, tbl.gpu);
         command_list_->RSSetViewports(1, &area);
         command_list_->RSSetScissorRects(1, &clip);

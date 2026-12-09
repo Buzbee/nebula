@@ -188,6 +188,42 @@ float main(float4 pos : SV_Position) : SV_Target {
 }
 )HLSL";
 
+// The stereoscopic 3D mix (stereo_shape.h pick and anaglyph): mode 5 row, 6 column, 7 checkerboard interleaved (the left
+// eye on even rows, columns, or where x + y is even, counted from the picture's corner), 8 red-cyan anaglyph.
+constexpr char kStereoComposePs[] = R"HLSL(
+cbuffer C : register(b0) {
+    uint mode;
+    uint origin_x;
+    uint origin_y;
+    float gamma;
+    float ghost;
+};
+Texture2D left_eye : register(t0);
+Texture2D right_eye : register(t1);
+SamplerState s_lin : register(s0);
+float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
+    const float4 l = left_eye.Sample(s_lin, uv);
+    const float4 r = right_eye.Sample(s_lin, uv);
+    const uint x = uint(pos.x) - origin_x;
+    const uint y = uint(pos.y) - origin_y;
+    if (mode == 5u) {
+        return (y & 1u) == 0u ? l : r;
+    }
+    if (mode == 6u) {
+        return (x & 1u) == 0u ? l : r;
+    }
+    if (mode == 7u) {
+        return ((x + y) & 1u) == 0u ? l : r;
+    }
+    const float3 lg = pow(max(l.rgb, 0.0), gamma);
+    const float3 rg = pow(max(r.rgb, 0.0), gamma);
+    const float red = max(lg.r - ghost * rg.r * 0.5, 0.0);
+    const float green = max(rg.g - ghost * lg.g * 0.5, 0.0);
+    const float blue = max(rg.b - ghost * lg.b * 0.5, 0.0);
+    return float4(pow(float3(red, green, blue), 1.0 / gamma), 1.0);
+}
+)HLSL";
+
 }  // namespace
 
 std::string_view depth_resolve_pixel_shader_source() noexcept {
@@ -221,6 +257,10 @@ std::string_view scene_conversion_shader_source() noexcept {
 
 std::string_view display_filter_shader_source() noexcept {
     return std::string_view{kDisplayFilterPs, sizeof(kDisplayFilterPs) - 1u};
+}
+
+std::string_view stereo_compose_shader_source() noexcept {
+    return {kStereoComposePs, sizeof(kStereoComposePs) - 1u};
 }
 
 std::string_view layer_merge_shader_source() noexcept {

@@ -107,10 +107,9 @@ std::vector<SettingsRow> display_page(const RenderConfig& render, const DisplayP
                         "AUTO MATCHES THE WINDOW. WIDER SHOWS MORE OF THE WORLD"});
     }
     if (kStereoBackend) {
-        // Stereoscopic 3D: the scene drawn twice, once for each eye (stereo_shape.h). The modes that need a shader of their
-        // own (interleaved, checkerboard) are not offered yet.
-        static constexpr const char* kModes[] = {"OFF", "SIDE BY SIDE", "TOP AND BOTTOM", "CROSS-EYED", "ANAGLYPH"};
-        static constexpr unsigned kModeValues[] = {0u, 1u, 3u, 4u, 8u};  // stereo::Mode
+        // Stereoscopic 3D: the scene drawn twice, once for each eye (stereo_shape.h).
+        static constexpr const char* kModes[] = {"OFF", "SIDE BY SIDE", "TOP AND BOTTOM", "CROSS-EYED", "ROW INTERLACED", "COLUMN INTERLACED", "CHECKERBOARD", "ANAGLYPH"};
+        static constexpr unsigned kModeValues[] = {0u, 1u, 3u, 4u, 5u, 6u, 7u, 8u};  // stereo::Mode
         static_assert(std::size(kModes) == std::size(kModeValues));
         unsigned shown = 0u;
         for (unsigned i = 0; i < std::size(kModeValues); ++i) {
@@ -144,6 +143,20 @@ std::vector<SettingsRow> display_page(const RenderConfig& render, const DisplayP
                                 draft.stereo_hud_depth = std::clamp(draft.stereo_hud_depth + delta * 5, -100, 100);
                             },
                             "HOW FAR IN FRONT OF THE SCREEN THE HUD SITS"});
+            if (render.stereo_mode == 8u) {
+                std::snprintf(text, sizeof(text), "%u%%", render.stereo_gamma);
+                rows.push_back({"3D GAMMA", text,
+                                [](RenderConfig& draft, int delta) {
+                                    draft.stereo_gamma = static_cast<unsigned>(std::clamp(static_cast<int>(draft.stereo_gamma) + delta * 5, 50, 250));
+                                },
+                                "THE GAMMA THE RED-CYAN MIX IS MADE IN. 100% IS PLAIN"});
+                std::snprintf(text, sizeof(text), "%u%%", render.stereo_ghost);
+                rows.push_back({"3D GHOST REDUCTION", text,
+                                [](RenderConfig& draft, int delta) {
+                                    draft.stereo_ghost = static_cast<unsigned>(std::clamp(static_cast<int>(draft.stereo_ghost) + delta * 5, 0, 100));
+                                },
+                                "TAKES AWAY WHAT EACH EYE SHOWS IN THE OTHER'S COLOURS, FOR LESS DOUBLE IMAGE"});
+            }
             rows.push_back({"3D SWAP EYES", render.stereo_swap_eyes ? "ON" : "OFF",
                             [](RenderConfig& draft, int) { draft.stereo_swap_eyes = !draft.stereo_swap_eyes; },
                             "FOR A DISPLAY OR VIEWER THAT SHOWS THE EYES THE OTHER WAY ROUND"});
