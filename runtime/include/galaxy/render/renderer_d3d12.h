@@ -1340,6 +1340,10 @@ private:
     // The stereo present: the blit writing red alone (an anaglyph's left eye) and green and blue (its right).
     Microsoft::WRL::ComPtr<ID3D12PipelineState> stereo_red_pipeline_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> stereo_cyan_pipeline_;
+
+    // The stereo present's mix of two eyes (interleaved and anaglyph modes): its root signature and pipeline.
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> stereo_root_sig_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> stereo_compose_pipeline_;
     stereo::Settings stereo_{};
     const DisplayTexture* stereo_left_ = nullptr;
     [[nodiscard]] bool stereo_present_wanted(bool black) const noexcept;
