@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The stereo core (stereo_shape.h): the settings' limits, each mode's eye and read place for every pixel of a small
+// window (each pixel one eye, the halves whole, the interleaves alternating), the eye shift's zero at the convergence
+// and its opposite signs, the anaglyph's channels and ghost reduction, auto convergence's comfort target.
+#include "galaxy/render/stereo_shape.h"
+
+#include <cmath>
+#include <cstdio>
+#include <limits>
+
+namespace st = galaxy::render::stereo;
+
+namespace {
+int failures = 0;
+void check(bool ok, const char* what) {
+    if (!ok) {
+        std::printf("FAIL: %s\n", what);
+        ++failures;
+    }
+}
+bool near(float a, float b, float e = 1e-5f) { return std::fabs(a - b) <= e; }
+}  // namespace
+
+int main() {
+    // Limits.
+    st::Settings s;
+    s.separation = 7.0f;
+    s.convergence = -3.0f;
+    s.gamma = std::numeric_limits<float>::quiet_NaN();
+    s.hud_depth = -9.0f;
+    s.mode = static_cast<st::Mode>(200);
+    s = st::sanitize(s);
+    check(s.separation == 1.0f && s.convergence == 0.0f, "01 ranges clamp");
+    check(s.gamma == 1.0f && s.hud_depth == -1.0f && s.mode == st::Mode::Off, "nan gamma, hud, bad mode");
+
+    // Shift: zero at convergence, opposite for the eyes, none at zero separation.
+    st::Settings t;
+    t.separation = 1.0f;
+    t.convergence = 0.4f;
+    check(near(st::eye_shift_ndc(t, 0, 0.4f), 0.0f) && near(st::eye_shift_ndc(t, 1, 0.4f), 0.0f), "zero at screen");
+    check(near(st::eye_shift_ndc(t, 0, 0.1f), -st::eye_shift_ndc(t, 1, 0.1f)), "eyes opposite");
+    check(st::eye_shift_ndc(t, 0, 0.1f) > 0.0f && st::eye_shift_ndc(t, 0, 0.9f) < 0.0f, "near and far signs");
+    t.separation = 0.0f;
+    check(st::eye_shift_ndc(t, 0, 0.0f) == 0.0f, "no separation, no shift");
+    t.separation = 1.0f;
+    t.swap_eyes = true;
+    check(st::eye_shift_ndc(t, 0, 0.1f) < 0.0f, "swap flips");
+    check(std::fabs(st::eye_shift_ndc(t, 0, 0.0f)) <= st::kMaxSeparationNdc, "bounded by the maximum");
+
+    // Auto convergence.
+    st::Settings a;
+    a.comfort_target = 0.0f;
+    check(near(st::auto_convergence_for(a, 0.3f), 0.3f), "nearest at the screen");
+    a.comfort_target = 1.0f;
+    check(near(st::auto_convergence_for(a, 0.8f), 1.0f), "clamped at far");
+
+    // Modes: every pixel has one eye (an anaglyph both); layout facts.
+    const std::uint32_t W = 8, H = 4;
+    int left_halves = 0, left_rows = 0, left_cols = 0, left_checks = 0;
+    for (std::uint32_t y = 0; y < H; ++y) {
+        for (std::uint32_t x = 0; x < W; ++x) {
+            const auto sbs = st::pick(st::Mode::SideBySide, x, y, W, H, false);
+            check(sbs.eye == (x >= W / 2 ? 1 : 0), "sbs eye");
+            check(sbs.u >= 0.0f && sbs.u <= 1.0f, "sbs u");
+            left_halves += sbs.eye == 0;
+            const auto cross = st::pick(st::Mode::CrossEyed, x, y, W, H, false);
+            check(cross.eye != sbs.eye && near(cross.u, sbs.u), "cross eyed swaps");
+            const auto tab = st::pick(st::Mode::TopAndBottom, x, y, W, H, false);
+            check(tab.eye == (y >= H / 2 ? 1 : 0) && near(tab.u, (x + 0.5f) / W), "tab");
+            left_rows += st::pick(st::Mode::RowInterleaved, x, y, W, H, false).eye == 0;
+            left_cols += st::pick(st::Mode::ColumnInterleaved, x, y, W, H, false).eye == 0;
+            left_checks += st::pick(st::Mode::Checkerboard, x, y, W, H, false).eye == 0;
+            check(st::pick(st::Mode::Anaglyph, x, y, W, H, true).both, "anaglyph both");
+            check(st::pick(st::Mode::SideBySide, x, y, W, H, true).eye != sbs.eye, "swap");
+        }
+    }
+    check(left_halves == 16 && left_rows == 16 && left_cols == 16 && left_checks == 16, "half the pixels per eye");
+    check(st::output_width(st::Mode::SideBySideFull, 1920) == 3840 && st::output_width(st::Mode::SideBySide, 1920) == 1920,
+          "full side by side doubles");
+    // Side by side reads each eye's whole picture once across its half.
+    check(near(st::pick(st::Mode::SideBySide, 0, 0, 8, 4, false).u, 0.125f) &&
+          near(st::pick(st::Mode::SideBySide, 7, 0, 8, 4, false).u, 0.875f), "sbs span");
+
+    // Anaglyph.
+    const st::Rgb L{1.0f, 0.5f, 0.25f}, R{0.2f, 0.8f, 0.6f};
+    const auto an = st::anaglyph(L, R, 0.0f, 1.0f);
+    check(near(an.r, 1.0f) && near(an.g, 0.8f) && near(an.b, 0.6f), "red left, cyan right");
+    const auto gr = st::anaglyph(L, R, 1.0f, 1.0f);
+    check(gr.r < an.r && gr.g < an.g && gr.b < an.b && gr.r >= 0.0f, "ghost reduction lowers, stays >= 0");
+    const auto g2 = st::anaglyph(L, R, 0.0f, 2.0f);
+    check(near(g2.r, 1.0f, 1e-4f) && near(g2.g, 0.8f, 1e-4f), "gamma round trip");
+
+    // HUD.
+    st::Settings h;
+    h.separation = 1.0f;
+    h.hud_depth = 1.0f;
+    check(near(st::hud_shift_ndc(h, 0), -st::hud_shift_ndc(h, 1)) && st::hud_shift_ndc(h, 0) != 0.0f, "hud shift");
+
+    if (failures == 0) {
+        std::printf("stereo_shape_tests: ok\n");
+    }
+    return failures == 0 ? 0 : 1;
+}

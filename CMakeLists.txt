@@ -703,6 +703,9 @@ foreach(extra IN LISTS NEBULA_EXTRA_CMAKE)
     include("${extra}")
 endforeach()
 
+# The stereo 3D core (header only).
+galaxy_test(galaxy_stereo_shape_tests SOURCES ${render_src}/stereo_shape_tests.cpp)
+
 # Tests of the renderer library.
 foreach(name render_config gpu_sampler texture_pack movie_playback frame_pass post_process render_core_host compose_rows)
     galaxy_test(galaxy_${name}_tests SOURCES ${render_src}/${name}_tests.cpp LIBS galaxy_render)
