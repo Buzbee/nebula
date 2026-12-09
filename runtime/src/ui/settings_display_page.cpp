@@ -143,20 +143,35 @@ std::vector<SettingsRow> display_page(const RenderConfig& render, const DisplayP
                                 draft.stereo_hud_depth = std::clamp(draft.stereo_hud_depth + delta * 5, -100, 100);
                             },
                             "HOW FAR IN FRONT OF THE SCREEN THE HUD SITS"});
-            if (render.stereo_mode == 8u) {
-                std::snprintf(text, sizeof(text), "%u%%", render.stereo_gamma);
-                rows.push_back({"3D GAMMA", text,
+            rows.push_back({"3D AUTO CONVERGENCE", render.stereo_auto_convergence ? "ON" : "OFF",
+                            [](RenderConfig& draft, int) { draft.stereo_auto_convergence = !draft.stereo_auto_convergence; },
+                            "PULLS THE SCREEN'S PLANE IN SO CLOSE THINGS DO NOT POP OUT TOO FAR. NEVER PAST 3D CONVERGENCE"});
+            if (render.stereo_auto_convergence) {
+                std::snprintf(text, sizeof(text), "%u%%", render.stereo_comfort);
+                rows.push_back({"3D COMFORT TARGET", text,
                                 [](RenderConfig& draft, int delta) {
-                                    draft.stereo_gamma = static_cast<unsigned>(std::clamp(static_cast<int>(draft.stereo_gamma) + delta * 5, 50, 250));
+                                    draft.stereo_comfort = static_cast<unsigned>(std::clamp(static_cast<int>(draft.stereo_comfort) + delta * 5, 0, 100));
                                 },
-                                "THE GAMMA THE RED-CYAN MIX IS MADE IN. 100% IS PLAIN"});
-                std::snprintf(text, sizeof(text), "%u%%", render.stereo_ghost);
-                rows.push_back({"3D GHOST REDUCTION", text,
-                                [](RenderConfig& draft, int delta) {
-                                    draft.stereo_ghost = static_cast<unsigned>(std::clamp(static_cast<int>(draft.stereo_ghost) + delta * 5, 0, 100));
-                                },
-                                "TAKES AWAY WHAT EACH EYE SHOWS IN THE OTHER'S COLOURS, FOR LESS DOUBLE IMAGE"});
+                                "HOW FAR THE NEAREST THING MAY STAND IN FRONT OF THE SCREEN. 0 PUTS THE PLANE ON IT"});
             }
+            std::snprintf(text, sizeof(text), "%u.%02u", render.stereo_gamma / 100u, render.stereo_gamma % 100u);
+            rows.push_back({"3D GAMMA", text,
+                            [](RenderConfig& draft, int delta) {
+                                draft.stereo_gamma = static_cast<unsigned>(std::clamp(static_cast<int>(draft.stereo_gamma) + delta * 5, 100, 200));
+                            },
+                            "BRIGHTENS THE PICTURE FOR THE LIGHT 3D GLASSES TAKE AWAY. 1.20 TO 1.30 SUITS MOST PASSIVE DISPLAYS"});
+            std::snprintf(text, sizeof(text), "%u%%", render.stereo_contrast);
+            rows.push_back({"3D GHOST CONTRAST", text,
+                            [](RenderConfig& draft, int delta) {
+                                draft.stereo_contrast = static_cast<unsigned>(std::clamp(static_cast<int>(draft.stereo_contrast) + delta * 5, 50, 100));
+                            },
+                            "SQUEEZES THE PICTURE'S RANGE TO HIDE THE FAINT COPY OF THE OTHER EYE. 100% IS OFF; TRY 90%"});
+            std::snprintf(text, sizeof(text), "%u%%", render.stereo_black_floor);
+            rows.push_back({"3D BLACK FLOOR", text,
+                            [](RenderConfig& draft, int delta) {
+                                draft.stereo_black_floor = static_cast<unsigned>(std::clamp(static_cast<int>(draft.stereo_black_floor) + delta, 0, 20));
+                            },
+                            "LIFTS BLACK FOR DISPLAYS THAT CANCEL CROSSTALK BY SUBTRACTING THE OTHER EYE. 0% IS OFF"});
             rows.push_back({"3D SWAP EYES", render.stereo_swap_eyes ? "ON" : "OFF",
                             [](RenderConfig& draft, int) { draft.stereo_swap_eyes = !draft.stereo_swap_eyes; },
                             "FOR A DISPLAY OR VIEWER THAT SHOWS THE EYES THE OTHER WAY ROUND"});

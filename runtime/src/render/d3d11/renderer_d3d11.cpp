@@ -1674,50 +1674,20 @@ void RendererD3D11::draw_stereo_picture(ID3D11RenderTargetView* target, const d3
     if (stereo_.swap_eyes) {
         std::swap(eyes[0], eyes[1]);
     }
-    const auto place = [&content](unsigned eye, stereo::Mode mode) {
-        D3D11_VIEWPORT out{static_cast<float>(content.left), static_cast<float>(content.top), static_cast<float>(content.width),
-                           static_cast<float>(content.height), 0.0f, 1.0f};
-        switch (mode) {
-            case stereo::Mode::SideBySide:
-            case stereo::Mode::SideBySideFull:
-            case stereo::Mode::CrossEyed: {
-                const unsigned half = mode == stereo::Mode::CrossEyed ? 1u - eye : eye;
-                out.Width = static_cast<float>(content.width) * 0.5f;
-                out.TopLeftX += half != 0u ? out.Width : 0.0f;
-                break;
-            }
-            case stereo::Mode::TopAndBottom:
-                out.Height = static_cast<float>(content.height) * 0.5f;
-                out.TopLeftY += eye != 0u ? out.Height : 0.0f;
-                break;
-            default:
-                break;
-        }
-        return out;
-    };
-    const bool mixed = stereo_.mode == stereo::Mode::RowInterleaved || stereo_.mode == stereo::Mode::ColumnInterleaved ||
-                       stereo_.mode == stereo::Mode::Checkerboard || stereo_.mode == stereo::Mode::Anaglyph;
-    if (mixed) {
-        // One pass reading both eyes (stereo_compose_shader_source); its constants are a 32-byte block.
-        struct Constants {
-            std::uint32_t mode, origin_x, origin_y;
-            float gamma, ghost;
-            std::uint32_t pad[3];
-        } constants{static_cast<std::uint32_t>(stereo_.mode), static_cast<std::uint32_t>(content.left),
-                    static_cast<std::uint32_t>(content.top), std::clamp(stereo_.gamma, 0.5f, 2.5f),
-                    stereo::clamp01(stereo_.ghost_reduction), {0u, 0u, 0u}};
-        const D3D11_VIEWPORT area = place(0u, stereo_.mode);
-        utility_draw(Utility::StereoCompose, eyes[0]->view.Get(), &constants, sizeof(constants), area,
-                     gpu::rect(content.left, content.top, content.left + content.width, content.top + content.height), 0xFu,
-                     DepthUse::None, eyes[1]->view.Get());
-        return;
-    }
-    for (unsigned eye = 0; eye < 2u; ++eye) {
-        const D3D11_VIEWPORT area = place(eye, stereo_.mode);
-        utility_draw(Utility::Blit, eyes[eye]->view.Get(), nullptr, 0u, area,
-                     gpu::rect(static_cast<int>(area.TopLeftX), static_cast<int>(area.TopLeftY),
-                               static_cast<int>(area.TopLeftX + area.Width), static_cast<int>(area.TopLeftY + area.Height)));
-    }
+    // One pass over the content rectangle reading both eyes, whatever the mode (stereo_compose_shader_source); its
+    // constants are a 32-byte block.
+    struct Constants {
+        std::uint32_t mode, origin_x, origin_y;
+        float gamma_inv, contrast, black_floor;
+        std::uint32_t pad[2];
+    } constants{static_cast<std::uint32_t>(stereo_.mode), static_cast<std::uint32_t>(content.left),
+                static_cast<std::uint32_t>(content.top), 1.0f / std::clamp(stereo_.gamma, 1.0f, 2.0f),
+                std::clamp(stereo_.ghost_contrast, 0.5f, 1.0f), std::clamp(stereo_.black_floor, 0.0f, 0.2f), {0u, 0u}};
+    const D3D11_VIEWPORT area{static_cast<float>(content.left), static_cast<float>(content.top), static_cast<float>(content.width),
+                              static_cast<float>(content.height), 0.0f, 1.0f};
+    utility_draw(Utility::StereoCompose, eyes[0]->view.Get(), &constants, sizeof(constants), area,
+                 gpu::rect(content.left, content.top, content.left + content.width, content.top + content.height), 0xFu,
+                 DepthUse::None, eyes[1]->view.Get());
 }
 
 bool RendererD3D11::present(const DisplayTexture* source, bool capture_backbuffer, bool black) {

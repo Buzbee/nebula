@@ -1345,7 +1345,18 @@ bool RenderCore::item_culled(const NebulaFrameItem& item, const NebulaFramePass&
     const auto outside = [&](const float* plane) {
         return plane[0] * centre[0] + plane[1] * centre[1] + plane[2] * centre[2] < -radius * plane[3];
     };
-    return outside(planes) || outside(planes + 4) || outside(planes + 8) || outside(planes + 12);
+    const bool culled = outside(planes) || outside(planes + 4) || outside(planes + 8) || outside(planes + 12);
+    if (!culled && render_stereo_eye_ == 0 && render_stereo_.auto_convergence && pass.layer == NEBULA_LAYER_SCENE &&
+        walk_.now->list->views[item.view].orthographic == 0u) {
+        // Auto convergence's measure: the nearest point of a drawn scene item's bound, as the view's w (-z). An item the eye is
+        // inside of (the ground, a sky sphere) has none.
+        const float nearest = -centre[2] - radius;
+        if (nearest > 1.0f && nearest < stereo_nearest_w_) {
+            stereo_nearest_w_ = nearest;
+            stereo_nearest_p00_ = walk_view_projections_[item.view].matrix[0][0];
+        }
+    }
+    return culled;
 }
 
 // G10.15: far scenery by the span of its bound on the picture shown (the bound item_culled tests, from its nearest point)

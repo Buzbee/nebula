@@ -802,6 +802,41 @@ static void apply_mouse_look(HWND hwnd, bool front_lost = false) noexcept {
     act_mouse_look(hwnd, s_mouse_look.update(window), was_held);
 }
 
+// Stereoscopic 3D hotkeys while a 3D mode is on and no menu has the key: Ctrl and Left or Right the separation, Ctrl and
+// Up or Down the convergence, Ctrl and Page Up or Page Down the HUD depth; Alt instead of Ctrl takes bigger steps. The
+// config is saved with each press (a small file). True where the key was used.
+bool stereo_hotkey(WPARAM key) {
+    if (!kStereoBackend) {
+        return false;
+    }
+    const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+    if (ctrl == alt) {
+        return false;
+    }
+    if (key != VK_LEFT && key != VK_RIGHT && key != VK_UP && key != VK_DOWN && key != VK_PRIOR && key != VK_NEXT) {
+        return false;
+    }
+    RenderConfig cfg = get_render_config_chosen();
+    if (cfg.stereo_mode == 0u) {
+        return false;
+    }
+    const int step = alt ? 5 : 1;
+    const auto bump = [](unsigned value, int delta, int low, int high) {
+        return static_cast<unsigned>(std::clamp(static_cast<int>(value) + delta, low, high));
+    };
+    if (key == VK_LEFT || key == VK_RIGHT) {
+        cfg.stereo_separation = bump(cfg.stereo_separation, key == VK_RIGHT ? step : -step, 0, 100);
+    } else if (key == VK_UP || key == VK_DOWN) {
+        cfg.stereo_convergence = bump(cfg.stereo_convergence, key == VK_UP ? step : -step, 0, 100);
+    } else {
+        cfg.stereo_hud_depth = std::clamp(cfg.stereo_hud_depth + (key == VK_PRIOR ? step : -step) * 4, -100, 100);
+    }
+    set_render_config(cfg);
+    save_render_config_to_file();
+    return true;
+}
+
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_NCDESTROY) {
         (void)RemovePropW(hwnd, kInstanceProperty);
@@ -1056,6 +1091,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             handled_key = galaxy::input::normalize_native_window_key(raw, shift, (static_cast<UINT>(lp) & (1u << 24u)) != 0u);
         }
         if (native_settings_handle_window_key(wp, was_down, handled_key, (GetKeyState(VK_SHIFT) & 0x8000) != 0)) {
+            return 0;
+        }
+        if (stereo_hotkey(wp)) {
             return 0;
         }
         if (!galaxy::host::native_keyboard_capture_active()) {

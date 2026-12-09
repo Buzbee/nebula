@@ -96,8 +96,11 @@ struct RenderConfig {
     unsigned stereo_convergence  = 50;
     int      stereo_hud_depth    = 0;
     bool     stereo_swap_eyes    = false;
-    unsigned stereo_gamma        = 100;  // 50 to 250 percent: the 3D gamma of an anaglyph's mix
-    unsigned stereo_ghost        = 0;    // 0 to 100: an anaglyph's ghost reduction
+    unsigned stereo_gamma        = 100;  // 100 to 200 percent: the output's gamma lift (every mode)
+    unsigned stereo_contrast     = 100;  // 50 to 100: ghost reduction's squeeze toward mid-grey (100 off)
+    unsigned stereo_black_floor  = 0;    // 0 to 20: ghost reduction's lifted black
+    bool     stereo_auto_convergence = false;
+    unsigned stereo_comfort      = 50;   // 0 to 100: how far auto convergence lets the nearest thing stand in front
 
     // The 2D layer (HUD, menus, text) renders at the window's resolution over the resampled 3D scene when the
     // internal resolution is lower. Off by default: the scene then takes two resamples (to the integer output
@@ -543,8 +546,11 @@ void set_movie_mod_folders(std::vector<std::filesystem::path> folders);
     s.convergence = static_cast<float>(std::min(cfg.stereo_convergence, 100u)) / 100.0f;
     s.hud_depth = static_cast<float>(std::clamp(cfg.stereo_hud_depth, -100, 100)) / 100.0f;
     s.swap_eyes = cfg.stereo_swap_eyes;
-    s.gamma = static_cast<float>(std::clamp(cfg.stereo_gamma, 50u, 250u)) / 100.0f;
-    s.ghost_reduction = static_cast<float>(std::min(cfg.stereo_ghost, 100u)) / 100.0f;
+    s.gamma = static_cast<float>(std::clamp(cfg.stereo_gamma, 100u, 200u)) / 100.0f;
+    s.ghost_contrast = static_cast<float>(std::clamp(cfg.stereo_contrast, 50u, 100u)) / 100.0f;
+    s.black_floor = static_cast<float>(std::min(cfg.stereo_black_floor, 20u)) / 100.0f;
+    s.auto_convergence = cfg.stereo_auto_convergence;
+    s.comfort_target = static_cast<float>(std::min(cfg.stereo_comfort, 100u)) / 100.0f;
     return stereo::sanitize(s);
 }
 

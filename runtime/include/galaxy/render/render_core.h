@@ -45,6 +45,7 @@
 #include <deque>
 #include <exception>
 #include <memory>
+#include <limits>
 #include <optional>
 #include <mutex>
 #include <span>
@@ -685,6 +686,11 @@ private:
     // Stereoscopic 3D: the eye the walk draws (0 left, 1 right; -1 none) and its settings (draw_walker.cpp).
     int render_stereo_eye_ = -1;
     stereo::Settings render_stereo_{};
+    // Auto convergence (stereo_shape.h): the nearest drawn thing's w the left eye's walk found, the projection's x scale there,
+    // and the distance the screen's plane is held at (eased from walk to walk).
+    float stereo_nearest_w_ = std::numeric_limits<float>::infinity();
+    float stereo_nearest_p00_ = 0.0f;
+    float stereo_auto_distance_ = 0.0f;
     std::optional<std::uint32_t> stereo_left_slot_;  // the left eye's picture of the step's walks
     // The walked list's scene camera, kept at its scene's end for the passes after it (draw.post's depth, draw.native's
     // matrices): the view (3x4 rows, the game's), its projection terms and viewport; `post_scene_known_` false before a

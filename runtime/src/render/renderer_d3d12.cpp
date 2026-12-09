@@ -6543,10 +6543,8 @@ void RendererD3D12::record_stereo_present(const DisplayTexture& right, D3D12_CPU
     srv_ring_.bind(command_list_.Get());
     command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-    const bool mixed = stereo_.mode == stereo::Mode::RowInterleaved || stereo_.mode == stereo::Mode::ColumnInterleaved ||
-                       stereo_.mode == stereo::Mode::Checkerboard || stereo_.mode == stereo::Mode::Anaglyph;
-    if (mixed) {
-        // One pass over the whole picture reading both eyes (stereo_compose_shader_source).
+    {
+        // One pass over the whole picture reading both eyes (stereo_compose_shader_source), whatever the mode.
         if (!stereo_compose_pipeline_) {
             D3D12_DESCRIPTOR_RANGE range{};
             range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
@@ -6560,7 +6558,7 @@ void RendererD3D12::record_stereo_present(const DisplayTexture& right, D3D12_CPU
             params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
             params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
             params[1].Constants.ShaderRegister = 0;
-            params[1].Constants.Num32BitValues = 5;
+            params[1].Constants.Num32BitValues = 6;
             params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
             D3D12_STATIC_SAMPLER_DESC ss{};
             ss.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
@@ -6600,55 +6598,18 @@ void RendererD3D12::record_stereo_present(const DisplayTexture& right, D3D12_CPU
         D3D12_CPU_DESCRIPTOR_HANDLE second = tbl.cpu;
         second.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         view_of(*eyes[1], second);
-        const float gamma = std::clamp(stereo_.gamma, 0.5f, 2.5f);
-        const std::uint32_t constants[5] = {static_cast<std::uint32_t>(stereo_.mode),
+        const std::uint32_t constants[6] = {static_cast<std::uint32_t>(stereo_.mode),
                                             static_cast<std::uint32_t>(vp.TopLeftX), static_cast<std::uint32_t>(vp.TopLeftY),
-                                            std::bit_cast<std::uint32_t>(gamma),
-                                            std::bit_cast<std::uint32_t>(stereo::clamp01(stereo_.ghost_reduction))};
+                                            std::bit_cast<std::uint32_t>(1.0f / std::clamp(stereo_.gamma, 1.0f, 2.0f)),
+                                            std::bit_cast<std::uint32_t>(std::clamp(stereo_.ghost_contrast, 0.5f, 1.0f)),
+                                            std::bit_cast<std::uint32_t>(std::clamp(stereo_.black_floor, 0.0f, 0.2f))};
         const D3D12_RECT clip{static_cast<LONG>(vp.TopLeftX), static_cast<LONG>(vp.TopLeftY),
                               static_cast<LONG>(vp.TopLeftX + vp.Width), static_cast<LONG>(vp.TopLeftY + vp.Height)};
         command_list_->SetGraphicsRootSignature(stereo_root_sig_.Get());
         command_list_->SetPipelineState(stereo_compose_pipeline_.Get());
         command_list_->SetGraphicsRootDescriptorTable(0, tbl.gpu);
-        command_list_->SetGraphicsRoot32BitConstants(1, 5, constants, 0);
+        command_list_->SetGraphicsRoot32BitConstants(1, 6, constants, 0);
         command_list_->RSSetViewports(1, &vp);
-        command_list_->RSSetScissorRects(1, &clip);
-        command_list_->DrawInstanced(3, 1, 0, 0);
-        return;
-    }
-
-    // Each eye's place in the picture's area `vp`: halves side by side (the cross-eyed order swaps them) or stacked,
-    // each drawn by the plain blit.
-    const auto place = [&vp](unsigned eye, stereo::Mode mode) {
-        D3D12_VIEWPORT out = vp;
-        switch (mode) {
-            case stereo::Mode::SideBySide:
-            case stereo::Mode::SideBySideFull:
-            case stereo::Mode::CrossEyed: {
-                const unsigned half = mode == stereo::Mode::CrossEyed ? 1u - eye : eye;
-                out.Width = vp.Width * 0.5f;
-                out.TopLeftX = vp.TopLeftX + (half != 0u ? out.Width : 0.0f);
-                break;
-            }
-            case stereo::Mode::TopAndBottom:
-                out.Height = vp.Height * 0.5f;
-                out.TopLeftY = vp.TopLeftY + (eye != 0u ? out.Height : 0.0f);
-                break;
-            default:
-                break;
-        }
-        return out;
-    };
-    command_list_->SetGraphicsRootSignature(s_blit_root_sig.Get());
-    command_list_->SetPipelineState(blit_pipeline_.Get());
-    for (unsigned eye = 0; eye < 2u; ++eye) {
-        const DescriptorRing::Table tbl = srv_ring_.allocate(1);
-        view_of(*eyes[eye], tbl.cpu);
-        const D3D12_VIEWPORT area = place(eye, stereo_.mode);
-        const D3D12_RECT clip{static_cast<LONG>(area.TopLeftX), static_cast<LONG>(area.TopLeftY),
-                              static_cast<LONG>(area.TopLeftX + area.Width), static_cast<LONG>(area.TopLeftY + area.Height)};
-        command_list_->SetGraphicsRootDescriptorTable(0, tbl.gpu);
-        command_list_->RSSetViewports(1, &area);
         command_list_->RSSetScissorRects(1, &clip);
         command_list_->DrawInstanced(3, 1, 0, 0);
     }

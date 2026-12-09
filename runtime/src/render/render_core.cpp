@@ -2601,10 +2601,22 @@ void RenderCore::render_frame_on_thread(FrameChunk& chunk) {
             // Stereoscopic 3D: the list is walked once for each eye, a picture each; the left one's slot is kept for the
             // present (the right one is the latest).
             stereo_left_slot_.reset();
+            render_stereo_.auto_distance = render_stereo_.auto_convergence ? stereo_auto_distance_ : 0.0f;
+            stereo_nearest_w_ = std::numeric_limits<float>::infinity();
             for (int eye = 0; eye < 2; ++eye) {
                 render_stereo_eye_ = eye;
                 walk_list(entry.data, entry.before != nullptr ? &entry.before->data : nullptr, core::WalkTime{});
                 if (eye == 0) {
+                    if (render_stereo_.auto_convergence && std::isfinite(stereo_nearest_w_)) {
+                        // Eased from picture to picture, and at once across a cut (twice nearer or farther).
+                        const float target = stereo::auto_distance_for(render_stereo_, stereo_nearest_p00_, stereo_nearest_w_);
+                        if (target > 0.0f) {
+                            const float held = stereo_auto_distance_;
+                            stereo_auto_distance_ = held <= 0.0f || target > held * 2.0f || target < held * 0.5f
+                                                        ? target
+                                                        : held + (target - held) * 0.15f;
+                        }
+                    }
                     const DisplayTexture* left = display_pictures_.latest();
                     if (left != nullptr) {
                         stereo_left_slot_ = left->slot;

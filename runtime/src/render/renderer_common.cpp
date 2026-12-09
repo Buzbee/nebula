@@ -188,39 +188,47 @@ float main(float4 pos : SV_Position) : SV_Target {
 }
 )HLSL";
 
-// The stereoscopic 3D mix (stereo_shape.h pick and anaglyph): mode 5 row, 6 column, 7 checkerboard interleaved (the left
-// eye on even rows, columns, or where x + y is even, counted from the picture's corner), 8 red-cyan anaglyph.
+// The stereoscopic 3D mix of two eye pictures over the whole picture (stereo_shape.h Mode: 1 and 2 side by side, 3 top and
+// bottom, 4 cross-eyed, 5 row, 6 column and 7 checkerboard interleaved, 8 red-cyan anaglyph), then the output's finish
+// (stereo::finish: the gamma lift, the squeeze toward mid-grey, the lifted black). The interleaves count from the picture's
+// corner (origin_x, origin_y). The picture is drawn by a full-screen triangle whose uv spans it.
 constexpr char kStereoComposePs[] = R"HLSL(
 cbuffer C : register(b0) {
     uint mode;
     uint origin_x;
     uint origin_y;
-    float gamma;
-    float ghost;
+    float gamma_inv;
+    float contrast;
+    float black_floor;
 };
 Texture2D left_eye : register(t0);
 Texture2D right_eye : register(t1);
 SamplerState s_lin : register(s0);
 float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
-    const float4 l = left_eye.Sample(s_lin, uv);
-    const float4 r = right_eye.Sample(s_lin, uv);
     const uint x = uint(pos.x) - origin_x;
     const uint y = uint(pos.y) - origin_y;
-    if (mode == 5u) {
-        return (y & 1u) == 0u ? l : r;
+    float4 c;
+    if (mode == 1u || mode == 2u || mode == 4u) {
+        const bool second = uv.x >= 0.5;
+        const float2 euv = float2(second ? (uv.x - 0.5) * 2.0 : uv.x * 2.0, uv.y);
+        const bool use_right = mode == 4u ? !second : second;
+        c = use_right ? right_eye.SampleLevel(s_lin, euv, 0) : left_eye.SampleLevel(s_lin, euv, 0);
+    } else if (mode == 3u) {
+        const bool second = uv.y >= 0.5;
+        const float2 euv = float2(uv.x, second ? (uv.y - 0.5) * 2.0 : uv.y * 2.0);
+        c = second ? right_eye.SampleLevel(s_lin, euv, 0) : left_eye.SampleLevel(s_lin, euv, 0);
+    } else if (mode >= 5u && mode <= 7u) {
+        const uint odd = mode == 5u ? (y & 1u) : (mode == 6u ? (x & 1u) : ((x + y) & 1u));
+        c = odd == 0u ? left_eye.SampleLevel(s_lin, uv, 0) : right_eye.SampleLevel(s_lin, uv, 0);
+    } else {
+        const float4 l = left_eye.SampleLevel(s_lin, uv, 0);
+        const float4 r = right_eye.SampleLevel(s_lin, uv, 0);
+        c = float4(l.r, r.g, r.b, 1.0);
     }
-    if (mode == 6u) {
-        return (x & 1u) == 0u ? l : r;
-    }
-    if (mode == 7u) {
-        return ((x + y) & 1u) == 0u ? l : r;
-    }
-    const float3 lg = pow(max(l.rgb, 0.0), gamma);
-    const float3 rg = pow(max(r.rgb, 0.0), gamma);
-    const float red = max(lg.r - ghost * rg.r * 0.5, 0.0);
-    const float green = max(rg.g - ghost * lg.g * 0.5, 0.0);
-    const float blue = max(rg.b - ghost * lg.b * 0.5, 0.0);
-    return float4(pow(float3(red, green, blue), 1.0 / gamma), 1.0);
+    float3 v = pow(saturate(c.rgb), gamma_inv);
+    v = (v - 0.5) * contrast + 0.5;
+    v = v * (1.0 - black_floor) + black_floor;
+    return float4(v, 1.0);
 }
 )HLSL";
 
