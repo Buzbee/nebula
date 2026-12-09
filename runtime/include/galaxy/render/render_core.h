@@ -691,7 +691,6 @@ private:
     float stereo_nearest_w_ = std::numeric_limits<float>::infinity();
     float stereo_nearest_p00_ = 0.0f;
     float stereo_auto_distance_ = 0.0f;
-    unsigned stereo_auto_far_ = 0;  // pictures in a row whose measure was far from the held distance
     std::optional<std::uint32_t> stereo_left_slot_;  // the left eye's picture of the step's walks
     // The walked list's scene camera, kept at its scene's end for the passes after it (draw.post's depth, draw.native's
     // matrices): the view (3x4 rows, the game's), its projection terms and viewport; `post_scene_known_` false before a
