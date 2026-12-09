@@ -2615,7 +2615,9 @@ void RenderCore::render_frame_on_thread(FrameChunk& chunk) {
                         const float target = stereo::auto_distance_for(render_stereo_, stereo_nearest_p00_, stereo_nearest_w_);
                         if (target > 0.0f) {
                             const float held = stereo_auto_distance_;
-                            stereo_auto_distance_ = held <= 0.0f ? target : held + (target - held) * 0.02f;
+                            // Quicker toward something nearer (it must not cross the comfort limit while the camera moves fast), slower
+                            // back out, so a measure that flips settles on the near side with a small ripple.
+                            stereo_auto_distance_ = held <= 0.0f ? target : held + (target - held) * (target < held ? 0.08f : 0.015f);
                         }
                     }
                     const DisplayTexture* left = display_pictures_.latest();
