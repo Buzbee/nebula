@@ -18,6 +18,7 @@
 #include "galaxy/game_step.h"
 #include "galaxy/step_lock.h"
 #include "galaxy/render/renderer_choice.h"
+#include "galaxy/render/stereo_shape.h"
 #include "galaxy/render/variable_refresh.h"
 
 namespace galaxy::render {
@@ -30,6 +31,15 @@ inline constexpr float kUnlimitedFrameRate = std::numeric_limits<float>::infinit
 [[nodiscard]] constexpr bool unlimited_frame_rate(float max_fps) noexcept { return max_fps == kUnlimitedFrameRate; }
 // The bloom settings' top (percent of the game's and the camera's own strength).
 inline constexpr unsigned kMaxBloom = 200;
+
+// Stereoscopic 3D is drawn by the Direct3D 12 renderer (the others ignore its settings, and their menus do not offer it).
+#if defined(NEBULA_GPU_VULKAN) || defined(NEBULA_GPU_METAL) || defined(NEBULA_GPU_D3D11)
+inline constexpr bool kStereoBackend = false;
+#define NEBULA_STEREO_BACKEND 0
+#else
+inline constexpr bool kStereoBackend = true;
+#define NEBULA_STEREO_BACKEND 1
+#endif
 
 struct RenderConfig {
 
@@ -77,6 +87,14 @@ struct RenderConfig {
     bool     ambient_occlusion_ssao = false;
     // The game's bloom (game_bloom.h) at `bloom` percent of its strength (0 off, up to kMaxBloom).
     unsigned bloom               = 100;
+
+    // Stereoscopic 3D (stereo_shape.h): the output mode (stereo::Mode as a number; 0 off), and the options as percents:
+    // separation and convergence 0 to 100, HUD depth -100 to 100 (in front positive).
+    unsigned stereo_mode         = 0;
+    unsigned stereo_separation   = 50;
+    unsigned stereo_convergence  = 50;
+    int      stereo_hud_depth    = 0;
+    bool     stereo_swap_eyes    = false;
 
     // The 2D layer (HUD, menus, text) renders at the window's resolution over the resampled 3D scene when the
     // internal resolution is lower. Off by default: the scene then takes two resamples (to the integer output
@@ -511,5 +529,18 @@ void set_texture_pack_game_id(std::string id);
 void set_movie_mod_folders(std::vector<std::filesystem::path> folders);
 [[nodiscard]] std::vector<std::filesystem::path> movie_mod_folders();
 [[nodiscard]] std::uint64_t movie_mod_folders_generation() noexcept;
+
+
+// The stereo settings a render config holds, in range.
+[[nodiscard]] inline stereo::Settings stereo_settings(const RenderConfig& cfg) noexcept {
+    stereo::Settings s;
+    s.mode = cfg.stereo_mode < static_cast<unsigned>(stereo::Mode::Count) ? static_cast<stereo::Mode>(cfg.stereo_mode)
+                                                                         : stereo::Mode::Off;
+    s.separation = static_cast<float>(std::min(cfg.stereo_separation, 100u)) / 100.0f;
+    s.convergence = static_cast<float>(std::min(cfg.stereo_convergence, 100u)) / 100.0f;
+    s.hud_depth = static_cast<float>(std::clamp(cfg.stereo_hud_depth, -100, 100)) / 100.0f;
+    s.swap_eyes = cfg.stereo_swap_eyes;
+    return stereo::sanitize(s);
+}
 
 } // namespace galaxy::render

@@ -96,6 +96,23 @@ int main() {
     h.hud_depth = 1.0f;
     check(near(st::hud_shift_ndc(h, 0), -st::hud_shift_ndc(h, 1)) && st::hud_shift_ndc(h, 0) != 0.0f, "hud shift");
 
+    // Eye view: a point at the convergence distance does not move between the eyes; nearer ones cross.
+    st::Settings e;
+    e.separation = 1.0f;
+    e.convergence = 0.5f;
+    const float p00 = 1.2f;
+    const float D = st::convergence_distance(e);
+    for (int eye = 0; eye < 2; ++eye) {
+        const auto v = st::eye_view(e, eye, p00);
+        const float at = [&](float w) { return p00 * v.translate_x / w + v.screen_shift; }(D);
+        check(near(at, 0.0f, 1e-6f), "convergence point stays put");
+    }
+    const auto l = st::eye_view(e, 0, p00), r = st::eye_view(e, 1, p00);
+    check(near(l.translate_x, -r.translate_x) && l.translate_x > 0.0f, "left camera is left");
+    check(p00 * l.translate_x / (D * 0.5f) + l.screen_shift > 0.0f, "near point shifts right in the left eye");
+    e.separation = 0.0f;
+    check(st::eye_view(e, 0, p00).translate_x == 0.0f && st::eye_view(e, 0, p00).screen_shift == 0.0f, "no separation");
+
     if (failures == 0) {
         std::printf("stereo_shape_tests: ok\n");
     }

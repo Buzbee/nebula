@@ -707,6 +707,11 @@ unsigned pending_settings_changes() {
         (d.window_width != live.window_width || d.window_height != live.window_height);
     changes += d.aspect_mode != live.aspect_mode;
     changes += d.vsync_interval != live.vsync_interval;
+    changes += d.stereo_mode != live.stereo_mode;
+    changes += d.stereo_separation != live.stereo_separation;
+    changes += d.stereo_convergence != live.stereo_convergence;
+    changes += d.stereo_hud_depth != live.stereo_hud_depth;
+    changes += d.stereo_swap_eyes != live.stereo_swap_eyes;
     changes += d.max_fps != live.max_fps;
     changes += d.frame_generation != live.frame_generation;
     changes += d.aa_mode != live.aa_mode;
@@ -1184,6 +1189,11 @@ void apply_native_settings_draft() {
     applied.window_height = next.window_height;
     applied.aspect_mode = next.aspect_mode;
     applied.vsync_interval = next.vsync_interval;
+    applied.stereo_mode = next.stereo_mode;
+    applied.stereo_separation = next.stereo_separation;
+    applied.stereo_convergence = next.stereo_convergence;
+    applied.stereo_hud_depth = next.stereo_hud_depth;
+    applied.stereo_swap_eyes = next.stereo_swap_eyes;
     applied.max_fps = next.max_fps;
     applied.frame_generation = next.frame_generation;
     applied.aa_mode = next.aa_mode;

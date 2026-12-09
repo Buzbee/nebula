@@ -10,6 +10,8 @@
 #include "galaxy/render/game_bloom_shape.h"
 #include "galaxy/render/ambient_occlusion_objects.h"
 #include "galaxy/render/frame_pass.h"
+#include "galaxy/render/render_config.h"
+#include "galaxy/render/stereo_shape.h"
 #include "galaxy/render/movie_playback.h"
 #if defined(NEBULA_GPU_VULKAN)
 #include "galaxy/render/vk/renderer_vk.h"
@@ -680,6 +682,10 @@ private:
     // display holds the picture to the time its present asks, so the wait spins nothing (until_held).
     static void interp_wait_until(std::int64_t due_qpc, bool held);
     float scene_jitter_px_[2]{};
+    // Stereoscopic 3D: the eye the walk draws (0 left, 1 right; -1 none) and its settings (draw_walker.cpp).
+    int render_stereo_eye_ = -1;
+    stereo::Settings render_stereo_{};
+    std::optional<std::uint32_t> stereo_left_slot_;  // the left eye's picture of the step's walks
     // The walked list's scene camera, kept at its scene's end for the passes after it (draw.post's depth, draw.native's
     // matrices): the view (3x4 rows, the game's), its projection terms and viewport; `post_scene_known_` false before a
     // scene in this list.

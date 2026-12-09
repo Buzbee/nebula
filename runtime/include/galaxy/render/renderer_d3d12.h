@@ -21,6 +21,7 @@
 #include <d3d12sdklayers.h>
 #include <wrl/client.h>
 
+#include "galaxy/render/stereo_shape.h"
 #include "galaxy/render/temporal_hold.h"
 #include "galaxy/render/game_bloom_shape.h"
 #include "galaxy/render/scene_camera_shape.h"
@@ -572,6 +573,12 @@ public:
     // Returns whether an optional backbuffer capture was recorded. Busy
     // diagnostic buffers never suppress the required blit/presentation.
     bool present(const DisplayTexture* source, bool capture_backbuffer = false, bool black = false);
+    // Stereoscopic 3D: the next presents show `left` (an eye's picture) and the present's source (the other eye) by
+    // `settings` (stereo_shape.h); a mode of Off or no left picture presents the source alone. Kept until set again.
+    void set_stereo(const stereo::Settings& settings, const DisplayTexture* left) noexcept {
+        stereo_ = settings;
+        stereo_left_ = left;
+    }
 
     // Writes every test capture whose frame the GPU has finished.
     void debug_log_backbuffer_readback();
@@ -1168,6 +1175,13 @@ private:
     std::array<Microsoft::WRL::ComPtr<ID3D12Resource>,
         kSwapChainBuffers> backbuffers_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> blit_pipeline_;
+    // The stereo present: the blit writing red alone (an anaglyph's left eye) and green and blue (its right).
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> stereo_red_pipeline_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> stereo_cyan_pipeline_;
+    stereo::Settings stereo_{};
+    const DisplayTexture* stereo_left_ = nullptr;
+    [[nodiscard]] bool stereo_present_wanted(bool black) const noexcept;
+    void record_stereo_present(const DisplayTexture& right, D3D12_CPU_DESCRIPTOR_HANDLE back_rtv, const D3D12_VIEWPORT& vp);
     // Presentation image quality; present() keeps the plain blit while it is
     // not ready.
     PostProcessor post_process_;

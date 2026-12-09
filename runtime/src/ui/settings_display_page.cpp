@@ -106,6 +106,49 @@ std::vector<SettingsRow> display_page(const RenderConfig& render, const DisplayP
                         },
                         "AUTO MATCHES THE WINDOW. WIDER SHOWS MORE OF THE WORLD"});
     }
+    if (kStereoBackend) {
+        // Stereoscopic 3D: the scene drawn twice, once for each eye (stereo_shape.h). The modes that need a shader of their
+        // own (interleaved, checkerboard) are not offered yet.
+        static constexpr const char* kModes[] = {"OFF", "SIDE BY SIDE", "TOP AND BOTTOM", "CROSS-EYED", "ANAGLYPH"};
+        static constexpr unsigned kModeValues[] = {0u, 1u, 3u, 4u, 8u};  // stereo::Mode
+        static_assert(std::size(kModes) == std::size(kModeValues));
+        unsigned shown = 0u;
+        for (unsigned i = 0; i < std::size(kModeValues); ++i) {
+            if (kModeValues[i] == render.stereo_mode) shown = i;
+        }
+        rows.push_back({"3D MODE", kModes[shown],
+                        [](RenderConfig& draft, int delta) {
+                            unsigned at = 0u;
+                            for (unsigned i = 0; i < std::size(kModeValues); ++i) {
+                                if (kModeValues[i] == draft.stereo_mode) at = i;
+                            }
+                            draft.stereo_mode = kModeValues[settings_step(at, static_cast<unsigned>(std::size(kModeValues)), delta)];
+                        },
+                        "DRAWS THE SCENE FOR EACH EYE. TURNS OFF IN-BETWEEN PICTURES, UPSCALING AND FRAME GENERATION"});
+        if (render.stereo_mode != 0u) {
+            std::snprintf(text, sizeof(text), "%u%%", render.stereo_separation);
+            rows.push_back({"3D SEPARATION", text,
+                            [](RenderConfig& draft, int delta) {
+                                draft.stereo_separation = static_cast<unsigned>(std::clamp(static_cast<int>(draft.stereo_separation) + delta * 5, 0, 100));
+                            },
+                            "DISTANCE BETWEEN THE EYES. LOWER IS MORE COMFORTABLE"});
+            std::snprintf(text, sizeof(text), "%u%%", render.stereo_convergence);
+            rows.push_back({"3D CONVERGENCE", text,
+                            [](RenderConfig& draft, int delta) {
+                                draft.stereo_convergence = static_cast<unsigned>(std::clamp(static_cast<int>(draft.stereo_convergence) + delta * 5, 0, 100));
+                            },
+                            "THE DISTANCE THAT SITS AT THE SCREEN. NEARER THINGS POP OUT"});
+            std::snprintf(text, sizeof(text), "%d%%", render.stereo_hud_depth);
+            rows.push_back({"3D HUD DEPTH", text,
+                            [](RenderConfig& draft, int delta) {
+                                draft.stereo_hud_depth = std::clamp(draft.stereo_hud_depth + delta * 5, -100, 100);
+                            },
+                            "HOW FAR IN FRONT OF THE SCREEN THE HUD SITS"});
+            rows.push_back({"3D SWAP EYES", render.stereo_swap_eyes ? "ON" : "OFF",
+                            [](RenderConfig& draft, int) { draft.stereo_swap_eyes = !draft.stereo_swap_eyes; },
+                            "FOR A DISPLAY OR VIEWER THAT SHOWS THE EYES THE OTHER WAY ROUND"});
+        }
+    }
     if (state.frame_rates.vsync_fixed) {
         rows.push_back({"VSYNC", "ON", nullptr, "THIS DISPLAY ALWAYS WAITS FOR ITS REFRESH"});
     } else {

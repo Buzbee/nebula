@@ -163,6 +163,11 @@ static unsigned parse_aspect_mode(const char* v, unsigned def) {
 
 static void apply_kv(RenderConfig& cfg, const char* key, const char* val) {
     if (std::strcmp(key, "vsync_interval") == 0) cfg.vsync_interval      = std::clamp(parse_uint(val, cfg.vsync_interval), 0u, 2u);
+    else if (std::strcmp(key, "stereo_mode") == 0) cfg.stereo_mode = std::min(parse_uint(val, cfg.stereo_mode), static_cast<unsigned>(stereo::Mode::Count) - 1u);
+    else if (std::strcmp(key, "stereo_separation") == 0) cfg.stereo_separation = std::min(parse_uint(val, cfg.stereo_separation), 100u);
+    else if (std::strcmp(key, "stereo_convergence") == 0) cfg.stereo_convergence = std::min(parse_uint(val, cfg.stereo_convergence), 100u);
+    else if (std::strcmp(key, "stereo_hud_depth") == 0) cfg.stereo_hud_depth = std::clamp(static_cast<int>(parse_uint(val, static_cast<unsigned>(cfg.stereo_hud_depth + 100)) ) - 100, -100, 100);
+    else if (std::strcmp(key, "stereo_swap_eyes") == 0) cfg.stereo_swap_eyes = parse_bool(val, cfg.stereo_swap_eyes);
     else if (std::strcmp(key, "msaa_samples")   == 0) cfg.msaa_samples        = std::clamp(parse_uint(val, 1), 1u, 8u);
     else if (std::strcmp(key, "max_fps")        == 0) cfg.max_fps             = parse_frame_rate(val, cfg.max_fps);
     else if (std::strcmp(key, "texture_lod_bias") == 0) cfg.texture_lod_bias = std::clamp(parse_uint(val, 0), 0u, 8u);
@@ -266,6 +271,10 @@ static void clamp_render_config(RenderConfig& cfg) {
         cfg.max_fps = RenderConfig{}.max_fps;
     }
     cfg.texture_lod_bias = std::min(cfg.texture_lod_bias, 8u);
+    cfg.stereo_mode = std::min(cfg.stereo_mode, static_cast<unsigned>(stereo::Mode::Count) - 1u);
+    cfg.stereo_separation = std::min(cfg.stereo_separation, 100u);
+    cfg.stereo_convergence = std::min(cfg.stereo_convergence, 100u);
+    cfg.stereo_hud_depth = std::clamp(cfg.stereo_hud_depth, -100, 100);
     cfg.anisotropic_filtering = std::clamp(cfg.anisotropic_filtering, 1u, 16u);
     cfg.aa_mode = std::min(cfg.aa_mode, 3u);
     cfg.smaa_quality = std::min(cfg.smaa_quality, 3u);
@@ -377,6 +386,13 @@ RenderConfig get_render_config() {
     RenderConfig copy = get_render_config_chosen();
     if (copy.vsync_interval == 0u && present_waits_for_refresh()) {
         copy.vsync_interval = 1u;
+    }
+    if (kStereoBackend && copy.stereo_mode != 0u) {
+        // Two pictures a step, each its own walk: no in-between pictures, no temporal upscaler (its history is one eye's),
+        // no frame generation.
+        copy.upscaler = 0u;
+        copy.frame_generation = 0u;
+        copy.max_fps = static_cast<float>(kGameStepsPerSecond);
     }
     return copy;
 }
@@ -631,6 +647,11 @@ bool save_render_config_to_file() {
              << std::setprecision(std::numeric_limits<float>::max_digits10)
              << "max_fps=" << frame_rate_text(cfg.max_fps) << '\n'
              << "texture_lod_bias=" << cfg.texture_lod_bias << '\n'
+             << "stereo_mode=" << cfg.stereo_mode << '\n'
+             << "stereo_separation=" << cfg.stereo_separation << '\n'
+             << "stereo_convergence=" << cfg.stereo_convergence << '\n'
+             << "stereo_hud_depth=" << (cfg.stereo_hud_depth + 100) << '\n'
+             << "stereo_swap_eyes=" << (cfg.stereo_swap_eyes ? 1u : 0u) << '\n'
              << "anisotropic_filtering="
              << std::clamp(cfg.anisotropic_filtering, 1u, 16u) << '\n'
              << "curved_surfaces="

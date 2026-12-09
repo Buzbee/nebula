@@ -786,6 +786,18 @@ const RenderCore::WalkView& RenderCore::walk_view(std::uint32_t index, const Neb
             rows.projection[1][col] += jitter_y * rows.projection[3][col];
         }
     }
+    // Stereoscopic 3D: the eye being drawn (render_stereo_eye_, 0 left, 1 right) moves a perspective scene view's eye space
+    // sideways and brings the convergence distance back to the screen (stereo::eye_view); an orthographic view (the HUD)
+    // takes the HUD depth's shift. The rows after this one (previous, motion) are the unshifted view's.
+    if (render_stereo_eye_ >= 0 && pass.layer == NEBULA_LAYER_SCENE && view.orthographic == 0u) {
+        const stereo::EyeView eye = stereo::eye_view(render_stereo_, render_stereo_eye_, rows.projection[0][0]);
+        for (unsigned col = 0; col < 4u; ++col) {
+            rows.projection[0][col] += eye.screen_shift * rows.projection[3][col];
+        }
+        rows.projection[0][3] += rows.projection[0][0] * eye.translate_x;
+    } else if (render_stereo_eye_ >= 0 && view.orthographic != 0u && render_stereo_.hud_depth != 0.0f) {
+        rows.projection[0][3] += stereo::hud_shift_ndc(render_stereo_, render_stereo_eye_) * rows.projection[3][3];
+    }
     // The frame before's projection as the motion rows take it: x scale and offset, y's, and the depth row's two terms
     // in the console's sign (the shaders' previous_projection).
     const core::ViewProjection& previous = walk_view_previous_[index];

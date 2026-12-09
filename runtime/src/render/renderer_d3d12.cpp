@@ -2997,6 +2997,9 @@ void RendererD3D12::shutdown() {
     }
     frame_pass_heap_.shutdown();
     blit_pipeline_.Reset();
+    stereo_red_pipeline_.Reset();
+    stereo_cyan_pipeline_.Reset();
+    stereo_left_ = nullptr;
     s_conv_root_sig.Reset();
     conv_pipeline_.Reset();
     display_filter_pipeline_.Reset();
@@ -6515,6 +6518,94 @@ void RendererD3D12::set_debug_capture_paths(std::string backbuffer_ppm_path) {
     next_backbuffer_capture_path_ = std::move(backbuffer_ppm_path);
 }
 
+// Stereoscopic 3D draws the two eyes into the 8-bit window straight, as the plain blit does (no anti-aliasing or
+// upscaling pass of the post chain, which takes one picture).
+bool RendererD3D12::stereo_present_wanted(bool black) const noexcept {
+    return !black && stereo::active(stereo_) && stereo_left_ != nullptr && stereo_left_->texture && blit_pipeline_ &&
+           s_blit_root_sig && !hdr_active_ && !ten_bit_active_ && !frame_generation_running() && !fsr_swap_chain_;
+}
+
+void RendererD3D12::record_stereo_present(const DisplayTexture& right, D3D12_CPU_DESCRIPTOR_HANDLE back_rtv,
+                                          const D3D12_VIEWPORT& vp) {
+    const auto make = [this](UINT8 mask, ComPtr<ID3D12PipelineState>& out) {
+        if (out) {
+            return;
+        }
+        const UtilityShaderBytes vs = utility_shader(UtilityShader::BlitVs);
+        const UtilityShaderBytes ps = utility_shader(UtilityShader::BlitPs);
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
+        pd.pRootSignature = s_blit_root_sig.Get();
+        pd.VS = {vs->GetBufferPointer(), vs->GetBufferSize()};
+        pd.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+        pd.BlendState.RenderTarget[0].RenderTargetWriteMask = mask;
+        pd.SampleMask = UINT_MAX;
+        pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+        pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+        pd.RasterizerState.DepthClipEnable = TRUE;
+        pd.DepthStencilState.DepthEnable = FALSE;
+        pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        pd.NumRenderTargets = 1;
+        pd.RTVFormats[0] = kBackbufferFormat;
+        pd.SampleDesc.Count = 1;
+        d3d_check(core::utility_pipeline(device_.Get(), pd, &out), "CreateStereoPSO");
+    };
+    const bool anaglyph = stereo_.mode == stereo::Mode::Anaglyph;
+    if (anaglyph) {
+        make(static_cast<UINT8>(D3D12_COLOR_WRITE_ENABLE_RED), stereo_red_pipeline_);
+        make(static_cast<UINT8>(D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE_BLUE), stereo_cyan_pipeline_);
+        constexpr float kBlack[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        command_list_->ClearRenderTargetView(back_rtv, kBlack, 0, nullptr);
+    }
+    const DisplayTexture* eyes[2] = {stereo_left_, &right};
+    if (stereo_.swap_eyes) {
+        std::swap(eyes[0], eyes[1]);
+    }
+    // Each eye's place in the picture's area `vp`: halves side by side (the cross-eyed order swaps them), halves stacked,
+    // or the whole of it (an anaglyph).
+    const auto place = [&vp](unsigned eye, stereo::Mode mode) {
+        D3D12_VIEWPORT out = vp;
+        switch (mode) {
+            case stereo::Mode::SideBySide:
+            case stereo::Mode::SideBySideFull:
+            case stereo::Mode::CrossEyed: {
+                const unsigned half = mode == stereo::Mode::CrossEyed ? 1u - eye : eye;
+                out.Width = vp.Width * 0.5f;
+                out.TopLeftX = vp.TopLeftX + (half != 0u ? out.Width : 0.0f);
+                break;
+            }
+            case stereo::Mode::TopAndBottom:
+                out.Height = vp.Height * 0.5f;
+                out.TopLeftY = vp.TopLeftY + (eye != 0u ? out.Height : 0.0f);
+                break;
+            default:
+                break;
+        }
+        return out;
+    };
+    srv_ring_.bind(command_list_.Get());
+    command_list_->SetGraphicsRootSignature(s_blit_root_sig.Get());
+    command_list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    for (unsigned eye = 0; eye < 2u; ++eye) {
+        const DisplayTexture& picture = *eyes[eye];
+        const DescriptorRing::Table tbl = srv_ring_.allocate(1);
+        D3D12_SHADER_RESOURCE_VIEW_DESC sd{};
+        sd.Format = picture.texture->GetDesc().Format;
+        sd.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        sd.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        sd.Texture2D.MipLevels = 1;
+        srv_ring_.write_view(tbl.cpu, picture.texture.Get(), sd);
+        const D3D12_VIEWPORT area = place(eye, stereo_.mode);
+        const D3D12_RECT clip{static_cast<LONG>(area.TopLeftX), static_cast<LONG>(area.TopLeftY),
+                              static_cast<LONG>(area.TopLeftX + area.Width), static_cast<LONG>(area.TopLeftY + area.Height)};
+        command_list_->SetPipelineState(anaglyph ? (eye == 0u ? stereo_red_pipeline_.Get() : stereo_cyan_pipeline_.Get())
+                                                 : blit_pipeline_.Get());
+        command_list_->SetGraphicsRootDescriptorTable(0, tbl.gpu);
+        command_list_->RSSetViewports(1, &area);
+        command_list_->RSSetScissorRects(1, &clip);
+        command_list_->DrawInstanced(3, 1, 0, 0);
+    }
+}
+
 bool RendererD3D12::present(
     const DisplayTexture* frame, bool capture_backbuffer, bool black) {
     end_layer_2d();  // a frame that took no picture after its 2D layer
@@ -6601,6 +6692,8 @@ bool RendererD3D12::present(
     srv_ring_.bind(command_list_.Get());
     if (black) {
         // The frame shows black : the display picture is not scanned out.
+    } else if (stereo_present_wanted(black)) {
+        record_stereo_present(*source, back_rtv, vp);
     } else if (post_process_.ready()) {
         // The picture: an display picture copy's whole texture, or the top rows of a handed-over scene target.
         PostOutput shown = hdr_active_ ? hdr_output_ : PostOutput{};

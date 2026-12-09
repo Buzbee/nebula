@@ -2596,7 +2596,25 @@ void RenderCore::render_frame_on_thread(FrameChunk& chunk) {
     if (!entry.undrawn) {
         galaxy::timeline::record(galaxy::timeline::Event::WalkBegin, entry.data.serial, 0u);
         galaxy::pacing::walk_began();
-        walk_list(entry.data, entry.before != nullptr ? &entry.before->data : nullptr, core::WalkTime{});
+        render_stereo_ = kStereoBackend ? stereo_settings(get_render_config()) : stereo::Settings{};
+        if (stereo::active(render_stereo_)) {
+            // Stereoscopic 3D: the list is walked once for each eye, a picture each; the left one's slot is kept for the
+            // present (the right one is the latest).
+            stereo_left_slot_.reset();
+            for (int eye = 0; eye < 2; ++eye) {
+                render_stereo_eye_ = eye;
+                walk_list(entry.data, entry.before != nullptr ? &entry.before->data : nullptr, core::WalkTime{});
+                if (eye == 0) {
+                    const DisplayTexture* left = display_pictures_.latest();
+                    if (left != nullptr) {
+                        stereo_left_slot_ = left->slot;
+                    }
+                }
+            }
+            render_stereo_eye_ = -1;
+        } else {
+            walk_list(entry.data, entry.before != nullptr ? &entry.before->data : nullptr, core::WalkTime{});
+        }
         galaxy::pacing::walk_ended();
         galaxy::timeline::record(galaxy::timeline::Event::WalkEnd, entry.data.serial, 0u);
     } else if (++undrawn_lists_ % 1800u == 1u) {
@@ -2648,6 +2666,15 @@ void RenderCore::render_frame_on_thread(FrameChunk& chunk) {
             galaxy::pacing::describe(asked, content_moment_qpc(step, 1.0, asked), step, false);
             galaxy::pacing::shows_still_run(presented_still_run(*selected_display));
         }
+#if NEBULA_STEREO_BACKEND
+        {
+            // The eyes: the left picture of this step's walks, the right the one presented (stereo_shape.h).
+            const DisplayTexture* left = stereo::active(render_stereo_) && stereo_left_slot_
+                                             ? display_pictures_.picture(*stereo_left_slot_)
+                                             : nullptr;
+            renderer_.set_stereo(left != nullptr && left != selected_display ? render_stereo_ : stereo::Settings{}, left);
+        }
+#endif
         renderer_.present(selected_display, !snapshot_path.empty());
         if (!snapshot_path.empty()) {
             renderer_.set_debug_capture_paths({});
