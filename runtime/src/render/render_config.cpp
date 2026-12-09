@@ -662,6 +662,13 @@ RenderConfig get_render_config() {
     if (copy.vsync_interval == 0u && present_waits_for_refresh()) {
         copy.vsync_interval = 1u;
     }
+    if (kStereoBackend && copy.stereo_mode != 0u) {
+        // Two pictures a step, each its own walk: no in-between pictures, no temporal upscaler (its history is one eye's),
+        // no frame generation.
+        copy.upscaler = 0u;
+        copy.frame_generation = 0u;
+        copy.max_fps = static_cast<float>(kGameStepsPerSecond);
+    }
     return copy;
 }
 

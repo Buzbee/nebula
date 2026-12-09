@@ -91,6 +91,36 @@ inline constexpr float kMaxSeparationNdc = 0.06f;
     return sign * 0.5f * s.hud_depth * s.separation * kMaxSeparationNdc;
 }
 
+
+// The depth, in the game's units, that shows at the screen's plane for a convergence setting, and the eye's half distance
+// at the full separation. A view's own near and far planes are too far apart to scale by.
+inline constexpr float kNearestConvergence = 200.0f;
+inline constexpr float kFarthestConvergence = 4000.0f;
+inline constexpr float kMaxEyeOffset = 40.0f;
+
+[[nodiscard]] inline float convergence_distance(const Settings& s) noexcept {
+    return kNearestConvergence + clamp01(s.convergence) * (kFarthestConvergence - kNearestConvergence);
+}
+
+// What an eye changes in a perspective view's projection: its eye space moves by `translate_x` along x before the
+// projection (parallax, 1/w), and the picture then shifts by `screen_shift` * w in clip x (the same form as a temporal
+// jitter), which takes the parallax of a point at the convergence distance back to zero. `p00` is the projection's
+// x scale (matrix[0][0]).
+struct EyeView {
+    float translate_x = 0.0f;
+    float screen_shift = 0.0f;
+};
+
+[[nodiscard]] inline EyeView eye_view(const Settings& s, int eye, float p00) noexcept {
+    // The left eye sees the scene shifted right: its camera is to the left.
+    const float sign = (eye == 0) != s.swap_eyes ? 1.0f : -1.0f;
+    EyeView v;
+    v.translate_x = sign * 0.5f * s.separation * 2.0f * kMaxEyeOffset * 0.5f;
+    const float distance = convergence_distance(s);
+    v.screen_shift = distance > 0.0f ? -p00 * v.translate_x / distance : 0.0f;
+    return v;
+}
+
 struct Pick {
     int eye = 0;      // 0 left, 1 right (before swap_eyes)
     float u = 0.0f;   // where the eye's picture is read, 0 to 1

@@ -785,7 +785,6 @@ std::atomic<bool> s_config_changed_outside{false};
 unsigned pending_settings_changes() { return s_transaction.changes(); }
 
 using ui::ControlsRow;
-
 struct ControlsRowInfo {
     ControlsRow kind = ControlsRow::Reset;
     galaxy::input::GameInput target = galaxy::input::GameInput::A;
