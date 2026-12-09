@@ -6526,7 +6526,7 @@ bool RendererD3D12::stereo_present_wanted(bool black) const noexcept {
 }
 
 void RendererD3D12::record_stereo_present(const DisplayTexture& right, D3D12_CPU_DESCRIPTOR_HANDLE back_rtv,
-                                          const D3D12_VIEWPORT& vp) {
+                                          const D3D12_VIEWPORT& vp, float content_aspect) {
     (void)back_rtv;
     const DisplayTexture* eyes[2] = {stereo_left_, &right};
     if (stereo_.swap_eyes) {
@@ -6598,20 +6598,40 @@ void RendererD3D12::record_stereo_present(const DisplayTexture& right, D3D12_CPU
         D3D12_CPU_DESCRIPTOR_HANDLE second = tbl.cpu;
         second.ptr += device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         view_of(*eyes[1], second);
-        const std::uint32_t constants[6] = {static_cast<std::uint32_t>(stereo_.mode),
-                                            static_cast<std::uint32_t>(vp.TopLeftX), static_cast<std::uint32_t>(vp.TopLeftY),
-                                            std::bit_cast<std::uint32_t>(1.0f / std::clamp(stereo_.gamma, 1.0f, 2.0f)),
-                                            std::bit_cast<std::uint32_t>(std::clamp(stereo_.ghost_contrast, 0.5f, 1.0f)),
-                                            std::bit_cast<std::uint32_t>(std::clamp(stereo_.black_floor, 0.0f, 0.2f))};
-        const D3D12_RECT clip{static_cast<LONG>(vp.TopLeftX), static_cast<LONG>(vp.TopLeftY),
-                              static_cast<LONG>(vp.TopLeftX + vp.Width), static_cast<LONG>(vp.TopLeftY + vp.Height)};
+        const std::uint32_t gamma_inv = std::bit_cast<std::uint32_t>(1.0f / std::clamp(stereo_.gamma, 1.0f, 2.0f));
+        const std::uint32_t contrast = std::bit_cast<std::uint32_t>(std::clamp(stereo_.ghost_contrast, 0.5f, 1.0f));
+        const std::uint32_t floor = std::bit_cast<std::uint32_t>(std::clamp(stereo_.black_floor, 0.0f, 0.2f));
         command_list_->SetGraphicsRootSignature(stereo_root_sig_.Get());
         command_list_->SetPipelineState(stereo_compose_pipeline_.Get());
         command_list_->SetGraphicsRootDescriptorTable(0, tbl.gpu);
-        command_list_->SetGraphicsRoot32BitConstants(1, 6, constants, 0);
-        command_list_->RSSetViewports(1, &vp);
-        command_list_->RSSetScissorRects(1, &clip);
-        command_list_->DrawInstanced(3, 1, 0, 0);
+        const auto draw = [&](std::uint32_t mode, const D3D12_VIEWPORT& area) {
+            const std::uint32_t constants[6] = {mode, static_cast<std::uint32_t>(area.TopLeftX),
+                                                static_cast<std::uint32_t>(area.TopLeftY), gamma_inv, contrast, floor};
+            const D3D12_RECT clip{static_cast<LONG>(area.TopLeftX), static_cast<LONG>(area.TopLeftY),
+                                  static_cast<LONG>(area.TopLeftX + area.Width), static_cast<LONG>(area.TopLeftY + area.Height)};
+            command_list_->SetGraphicsRoot32BitConstants(1, 6, constants, 0);
+            command_list_->RSSetViewports(1, &area);
+            command_list_->RSSetScissorRects(1, &clip);
+            command_list_->DrawInstanced(3, 1, 0, 0);
+        };
+        if (stereo_.mode == stereo::Mode::SideBySideFull) {
+            // Full side by side: each eye at the picture's own shape in its own half of the window, as an AR viewer or a 32:9
+            // window takes it. The window is `vp`'s own size plus its borders: its width is what the halves share.
+            const int window_width = static_cast<int>(host_window::backbuffer_width);
+            const int window_height = static_cast<int>(host_window::backbuffer_height);
+            for (unsigned eye = 0; eye < 2u; ++eye) {
+                galaxy::ContentViewport half = galaxy::fit_content_viewport(window_width / 2, window_height, content_aspect);
+                if (half.width <= 0 || half.height <= 0) {
+                    half = galaxy::ContentViewport{0, 0, window_width / 2, window_height};
+                }
+                const D3D12_VIEWPORT area{static_cast<float>(half.left + static_cast<int>(eye) * (window_width / 2)),
+                                          static_cast<float>(half.top), static_cast<float>(half.width),
+                                          static_cast<float>(half.height), 0.0f, 1.0f};
+                draw(eye == 0u ? 9u : 10u, area);
+            }
+        } else {
+            draw(static_cast<std::uint32_t>(stereo_.mode), vp);
+        }
     }
 }
 
@@ -6677,7 +6697,9 @@ bool RendererD3D12::present(
         content_viewport.width != static_cast<int>(host_window::backbuffer_width) ||
         content_viewport.height != static_cast<int>(host_window::backbuffer_height);
 
-    if (black || content_has_borders) {
+    // Full side by side puts two pictures inside the window, so its bars are cleared whatever the content rectangle is.
+    const bool stereo_halves = stereo_.mode == stereo::Mode::SideBySideFull && stereo_present_wanted(black);
+    if (black || content_has_borders || stereo_halves) {
         constexpr float kBlack[4] = {0.0f, 0.0f, 0.0f, 1.0f};
         command_list_->ClearRenderTargetView(back_rtv, kBlack, 0, nullptr);
     }
@@ -6702,7 +6724,7 @@ bool RendererD3D12::present(
     if (black) {
         // The frame shows black : the display picture is not scanned out.
     } else if (stereo_present_wanted(black)) {
-        record_stereo_present(*source, back_rtv, vp);
+        record_stereo_present(*source, back_rtv, vp, content_aspect);
     } else if (post_process_.ready()) {
         // The picture: an display picture copy's whole texture, or the top rows of a handed-over scene target.
         PostOutput shown = hdr_active_ ? hdr_output_ : PostOutput{};

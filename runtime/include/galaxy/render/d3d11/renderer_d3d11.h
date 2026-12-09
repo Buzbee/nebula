@@ -514,7 +514,8 @@ private:
     // The picture as the window shows it, drawn into `target`: black, the picture in its content rectangle through the
     // post chain or the plain blit.
     // The two eyes into the window (stereo_shape.h): halves by the plain blit, the mixed modes by one pass.
-    void draw_stereo_picture(ID3D11RenderTargetView* target, const d3d11::Texture& right, const galaxy::ContentViewport& content);
+    void draw_stereo_picture(ID3D11RenderTargetView* target, const d3d11::Texture& right, const galaxy::ContentViewport& content,
+                             int window_width, int window_height, float content_aspect);
     stereo::Settings stereo_{};
     const DisplayTexture* stereo_left_ = nullptr;
     void draw_presented_picture(ID3D11RenderTargetView* target, const d3d11::Texture& picture, unsigned width, unsigned height,

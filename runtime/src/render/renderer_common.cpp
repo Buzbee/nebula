@@ -189,7 +189,8 @@ float main(float4 pos : SV_Position) : SV_Target {
 )HLSL";
 
 // The stereoscopic 3D mix of two eye pictures over the whole picture (stereo_shape.h Mode: 1 and 2 side by side, 3 top and
-// bottom, 4 cross-eyed, 5 row, 6 column and 7 checkerboard interleaved, 8 red-cyan anaglyph), then the output's finish
+// bottom, 4 cross-eyed, 5 row, 6 column and 7 checkerboard interleaved, 8 red-cyan anaglyph; 9 the left eye alone and 10 the right
+// alone, for the full side by side, which draws each into its own half of the window), then the output's finish
 // (stereo::finish: the gamma lift, the squeeze toward mid-grey, the lifted black). The interleaves count from the picture's
 // corner (origin_x, origin_y). The picture is drawn by a full-screen triangle whose uv spans it.
 constexpr char kStereoComposePs[] = R"HLSL(
@@ -217,6 +218,10 @@ float4 main(float4 pos : SV_Position, float2 uv : TEXCOORD0) : SV_Target {
         const bool second = uv.y >= 0.5;
         const float2 euv = float2(uv.x, second ? (uv.y - 0.5) * 2.0 : uv.y * 2.0);
         c = second ? right_eye.SampleLevel(s_lin, euv, 0) : left_eye.SampleLevel(s_lin, euv, 0);
+    } else if (mode == 9u) {
+        c = left_eye.SampleLevel(s_lin, uv, 0);
+    } else if (mode == 10u) {
+        c = right_eye.SampleLevel(s_lin, uv, 0);
     } else if (mode >= 5u && mode <= 7u) {
         const uint odd = mode == 5u ? (y & 1u) : (mode == 6u ? (x & 1u) : ((x + y) & 1u));
         c = odd == 0u ? left_eye.SampleLevel(s_lin, uv, 0) : right_eye.SampleLevel(s_lin, uv, 0);

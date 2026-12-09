@@ -1181,7 +1181,8 @@ private:
     stereo::Settings stereo_{};
     const DisplayTexture* stereo_left_ = nullptr;
     [[nodiscard]] bool stereo_present_wanted(bool black) const noexcept;
-    void record_stereo_present(const DisplayTexture& right, D3D12_CPU_DESCRIPTOR_HANDLE back_rtv, const D3D12_VIEWPORT& vp);
+    void record_stereo_present(const DisplayTexture& right, D3D12_CPU_DESCRIPTOR_HANDLE back_rtv, const D3D12_VIEWPORT& vp,
+                               float content_aspect);
     // Presentation image quality; present() keeps the plain blit while it is
     // not ready.
     PostProcessor post_process_;

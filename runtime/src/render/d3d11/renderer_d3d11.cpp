@@ -1665,7 +1665,8 @@ void RendererD3D11::draw_presented_picture(ID3D11RenderTargetView* target, const
 }
 
 void RendererD3D11::draw_stereo_picture(ID3D11RenderTargetView* target, const d3d11::Texture& right,
-                                        const galaxy::ContentViewport& content) {
+                                        const galaxy::ContentViewport& content, int window_width, int window_height,
+                                        float content_aspect) {
     ID3D11DeviceContext* const ctx = context();
     constexpr float kBlack[4] = {0.0f, 0.0f, 0.0f, 1.0f};
     ctx->ClearRenderTargetView(target, kBlack);
@@ -1674,20 +1675,35 @@ void RendererD3D11::draw_stereo_picture(ID3D11RenderTargetView* target, const d3
     if (stereo_.swap_eyes) {
         std::swap(eyes[0], eyes[1]);
     }
-    // One pass over the content rectangle reading both eyes, whatever the mode (stereo_compose_shader_source); its
-    // constants are a 32-byte block.
+    // One pass reading both eyes (stereo_compose_shader_source); its constants are a 32-byte block.
     struct Constants {
         std::uint32_t mode, origin_x, origin_y;
         float gamma_inv, contrast, black_floor;
         std::uint32_t pad[2];
-    } constants{static_cast<std::uint32_t>(stereo_.mode), static_cast<std::uint32_t>(content.left),
-                static_cast<std::uint32_t>(content.top), 1.0f / std::clamp(stereo_.gamma, 1.0f, 2.0f),
-                std::clamp(stereo_.ghost_contrast, 0.5f, 1.0f), std::clamp(stereo_.black_floor, 0.0f, 0.2f), {0u, 0u}};
-    const D3D11_VIEWPORT area{static_cast<float>(content.left), static_cast<float>(content.top), static_cast<float>(content.width),
-                              static_cast<float>(content.height), 0.0f, 1.0f};
-    utility_draw(Utility::StereoCompose, eyes[0]->view.Get(), &constants, sizeof(constants), area,
-                 gpu::rect(content.left, content.top, content.left + content.width, content.top + content.height), 0xFu,
-                 DepthUse::None, eyes[1]->view.Get());
+    };
+    const auto draw = [&](std::uint32_t mode, const galaxy::ContentViewport& area) {
+        const Constants constants{mode, static_cast<std::uint32_t>(area.left), static_cast<std::uint32_t>(area.top),
+                                  1.0f / std::clamp(stereo_.gamma, 1.0f, 2.0f), std::clamp(stereo_.ghost_contrast, 0.5f, 1.0f),
+                                  std::clamp(stereo_.black_floor, 0.0f, 0.2f), {0u, 0u}};
+        const D3D11_VIEWPORT viewport{static_cast<float>(area.left), static_cast<float>(area.top), static_cast<float>(area.width),
+                                      static_cast<float>(area.height), 0.0f, 1.0f};
+        utility_draw(Utility::StereoCompose, eyes[0]->view.Get(), &constants, sizeof(constants), viewport,
+                     gpu::rect(area.left, area.top, area.left + area.width, area.top + area.height), 0xFu, DepthUse::None,
+                     eyes[1]->view.Get());
+    };
+    if (stereo_.mode == stereo::Mode::SideBySideFull) {
+        // Full side by side: each eye at the picture's own shape in its own half of the window.
+        for (int eye = 0; eye < 2; ++eye) {
+            galaxy::ContentViewport half = galaxy::fit_content_viewport(window_width / 2, window_height, content_aspect);
+            if (half.width <= 0 || half.height <= 0) {
+                half = galaxy::ContentViewport{0, 0, window_width / 2, window_height};
+            }
+            half.left += eye * (window_width / 2);
+            draw(eye == 0 ? 9u : 10u, half);
+        }
+    } else {
+        draw(static_cast<std::uint32_t>(stereo_.mode), content);
+    }
 }
 
 bool RendererD3D11::present(const DisplayTexture* source, bool capture_backbuffer, bool black) {
@@ -1720,7 +1736,7 @@ bool RendererD3D11::present(const DisplayTexture* source, bool capture_backbuffe
         static_cast<void>(debug_copy_selected_display_to_readback(*source));
     }
     if (!present_black_ && stereo::active(stereo_) && stereo_left_ != nullptr && stereo_left_->texture) {
-        draw_stereo_picture(backbuffer_rtv_.Get(), *source->texture, content);
+        draw_stereo_picture(backbuffer_rtv_.Get(), *source->texture, content, bb_w, bb_h, content_aspect);
     } else {
         draw_presented_picture(backbuffer_rtv_.Get(), *source->texture, source->width, source->height, content);
     }
