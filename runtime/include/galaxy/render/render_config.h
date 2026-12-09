@@ -41,10 +41,9 @@ inline constexpr float kUnlimitedFrameRate = std::numeric_limits<float>::infinit
 // The bloom settings' top (percent of the game's and the camera's own strength).
 inline constexpr unsigned kMaxBloom = 200;
 
-// ---- The player's graphics choices (the GRAPHICS page's and DISPLAY's, config.ini's look, render_scale, ...). The fields
-// of RenderConfig the renderers read follow from them (derive_engine_fields).
-// Stereoscopic 3D is drawn by the Direct3D 12 renderer (the others ignore its settings, and their menus do not offer it).
-#if defined(NEBULA_GPU_VULKAN) || defined(NEBULA_GPU_METAL) || defined(NEBULA_GPU_D3D11)
+// Stereoscopic 3D is drawn by the Direct3D 12 and 11 renderers (the others ignore its settings, and their menus do not
+// offer it).
+#if defined(NEBULA_GPU_VULKAN) || defined(NEBULA_GPU_METAL)
 inline constexpr bool kStereoBackend = false;
 #define NEBULA_STEREO_BACKEND 0
 #else
