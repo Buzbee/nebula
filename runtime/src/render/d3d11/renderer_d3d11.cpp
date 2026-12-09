@@ -1736,7 +1736,7 @@ bool RendererD3D11::present(const DisplayTexture* source, bool capture_backbuffe
         static_cast<void>(debug_copy_selected_display_to_readback(*source));
     }
     if (!present_black_ && stereo::active(stereo_) && stereo_left_ != nullptr && stereo_left_->texture) {
-        draw_stereo_picture(backbuffer_rtv_.Get(), *source->texture, content, bb_w, bb_h, content_aspect);
+        draw_stereo_picture(backbuffer_rtv_.Get(), *source->texture, content, bb_w, bb_h, static_cast<float>(content_aspect));
     } else {
         draw_presented_picture(backbuffer_rtv_.Get(), *source->texture, source->width, source->height, content);
     }

@@ -6724,7 +6724,7 @@ bool RendererD3D12::present(
     if (black) {
         // The frame shows black : the display picture is not scanned out.
     } else if (stereo_present_wanted(black)) {
-        record_stereo_present(*source, back_rtv, vp, content_aspect);
+        record_stereo_present(*source, back_rtv, vp, static_cast<float>(content_aspect));
     } else if (post_process_.ready()) {
         // The picture: an display picture copy's whole texture, or the top rows of a handed-over scene target.
         PostOutput shown = hdr_active_ ? hdr_output_ : PostOutput{};
