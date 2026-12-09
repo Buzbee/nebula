@@ -860,6 +860,14 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == kUncloakMessage) {
         const BOOL cloak = FALSE;
         (void)DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+        // A borderless window that opens without becoming the foreground window leaves the taskbar over its bottom edge until
+        // the player alt-tabs: the shell hides the taskbar for a foreground window that covers its monitor. A window made to
+        // stay out of the way (a test's --no-focus run, a hidden one) is left as it is.
+        if (host_window::borderless_active.load(std::memory_order_acquire) &&
+            (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE) == 0 && IsWindowVisible(hwnd)) {
+            (void)SetForegroundWindow(hwnd);
+            (void)SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        }
         return 0;
     }
     if (msg == kShowInstanceMessage) {
