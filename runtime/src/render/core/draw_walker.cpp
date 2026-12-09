@@ -1351,7 +1351,11 @@ bool RenderCore::item_culled(const NebulaFrameItem& item, const NebulaFramePass&
         // Auto convergence's measure: the nearest point of a drawn scene item's bound, as the view's w (-z). An item the eye is
         // inside of (the ground, a sky sphere) has none.
         const float nearest = -centre[2] - radius;
-        if (nearest > 1.0f && nearest < stereo_nearest_w_) {
+        // A thing counts only when it is big in the picture (its bound's radius a few percent of the picture's half width): a
+        // spark, a coin or a leaf passing the camera is no scene to bring the screen's plane in for.
+        const float p00 = walk_view_projections_[item.view].matrix[0][0];
+        const bool big = -centre[2] > 1.0f && radius * p00 >= 0.06f * -centre[2];
+        if (big && nearest > 1.0f && nearest < stereo_nearest_w_) {
             stereo_nearest_w_ = nearest;
             stereo_nearest_p00_ = walk_view_projections_[item.view].matrix[0][0];
         }
