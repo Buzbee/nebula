@@ -218,6 +218,7 @@ bool RendererD3D11::create_states() {
         {Utility::Convert, g_utility_SceneConversionPs, sizeof(g_utility_SceneConversionPs)},
         {Utility::DisplayFilter, g_utility_DisplayFilterPs, sizeof(g_utility_DisplayFilterPs)},
         {Utility::DepthCopy, g_utility_DepthCopyPs, sizeof(g_utility_DepthCopyPs)},
+        {Utility::StereoCompose, g_utility_StereoComposePs, sizeof(g_utility_StereoComposePs)},
     };
     for (const auto& shader : pixel) {
         check(device->CreatePixelShader(shader.bytes, shader.size, nullptr, &utility_ps_[static_cast<std::size_t>(shader.which)]),
@@ -1418,7 +1419,8 @@ void RendererD3D11::replay_draws(std::uint8_t aux, const gpu::DrawOp* ops, std::
 }
 
 void RendererD3D11::utility_draw(Utility shader, ID3D11ShaderResourceView* source, const void* constants, std::size_t constant_bytes,
-                                 const D3D11_VIEWPORT& viewport, const gpu::Rect& rect, std::uint8_t write_mask, DepthUse depth) {
+                                 const D3D11_VIEWPORT& viewport, const gpu::Rect& rect, std::uint8_t write_mask, DepthUse depth,
+                                 ID3D11ShaderResourceView* second) {
     flush_draws();
     ID3D11DeviceContext* const ctx = context();
     if (constants != nullptr && constant_bytes != 0u) {
@@ -1430,6 +1432,9 @@ void RendererD3D11::utility_draw(Utility shader, ID3D11ShaderResourceView* sourc
     ctx->VSSetShader(full_screen_vs_.Get(), nullptr, 0u);
     ctx->PSSetShader(utility_ps_[static_cast<std::size_t>(shader)].Get(), nullptr, 0u);
     ctx->PSSetShaderResources(0u, 1u, &source);
+    if (second != nullptr) {
+        ctx->PSSetShaderResources(1u, 1u, &second);
+    }
     ID3D11SamplerState* const sampler = linear_clamp_.Get();
     ctx->PSSetSamplers(0u, 1u, &sampler);
     ctx->RSSetState(utility_raster_.Get());
@@ -1442,6 +1447,9 @@ void RendererD3D11::utility_draw(Utility shader, ID3D11ShaderResourceView* sourc
     // What the draws bound is bound again by the next ones; t0 lets go of the source (it may be a target next).
     ID3D11ShaderResourceView* const none = nullptr;
     ctx->PSSetShaderResources(0u, 1u, &none);
+    if (second != nullptr) {
+        ctx->PSSetShaderResources(1u, 1u, &none);
+    }
     reset_draw_bindings();
 }
 
@@ -1656,6 +1664,62 @@ void RendererD3D11::draw_presented_picture(ID3D11RenderTargetView* target, const
                  gpu::rect(content.left, content.top, content.left + content.width, content.top + content.height));
 }
 
+void RendererD3D11::draw_stereo_picture(ID3D11RenderTargetView* target, const d3d11::Texture& right,
+                                        const galaxy::ContentViewport& content) {
+    ID3D11DeviceContext* const ctx = context();
+    constexpr float kBlack[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    ctx->ClearRenderTargetView(target, kBlack);
+    ctx->OMSetRenderTargets(1u, &target, nullptr);
+    const d3d11::Texture* eyes[2] = {stereo_left_->texture.get(), &right};
+    if (stereo_.swap_eyes) {
+        std::swap(eyes[0], eyes[1]);
+    }
+    const auto place = [&content](unsigned eye, stereo::Mode mode) {
+        D3D11_VIEWPORT out{static_cast<float>(content.left), static_cast<float>(content.top), static_cast<float>(content.width),
+                           static_cast<float>(content.height), 0.0f, 1.0f};
+        switch (mode) {
+            case stereo::Mode::SideBySide:
+            case stereo::Mode::SideBySideFull:
+            case stereo::Mode::CrossEyed: {
+                const unsigned half = mode == stereo::Mode::CrossEyed ? 1u - eye : eye;
+                out.Width = static_cast<float>(content.width) * 0.5f;
+                out.TopLeftX += half != 0u ? out.Width : 0.0f;
+                break;
+            }
+            case stereo::Mode::TopAndBottom:
+                out.Height = static_cast<float>(content.height) * 0.5f;
+                out.TopLeftY += eye != 0u ? out.Height : 0.0f;
+                break;
+            default:
+                break;
+        }
+        return out;
+    };
+    const bool mixed = stereo_.mode == stereo::Mode::RowInterleaved || stereo_.mode == stereo::Mode::ColumnInterleaved ||
+                       stereo_.mode == stereo::Mode::Checkerboard || stereo_.mode == stereo::Mode::Anaglyph;
+    if (mixed) {
+        // One pass reading both eyes (stereo_compose_shader_source); its constants are a 32-byte block.
+        struct Constants {
+            std::uint32_t mode, origin_x, origin_y;
+            float gamma, ghost;
+            std::uint32_t pad[3];
+        } constants{static_cast<std::uint32_t>(stereo_.mode), static_cast<std::uint32_t>(content.left),
+                    static_cast<std::uint32_t>(content.top), std::clamp(stereo_.gamma, 0.5f, 2.5f),
+                    stereo::clamp01(stereo_.ghost_reduction), {0u, 0u, 0u}};
+        const D3D11_VIEWPORT area = place(0u, stereo_.mode);
+        utility_draw(Utility::StereoCompose, eyes[0]->view.Get(), &constants, sizeof(constants), area,
+                     gpu::rect(content.left, content.top, content.left + content.width, content.top + content.height), 0xFu,
+                     DepthUse::None, eyes[1]->view.Get());
+        return;
+    }
+    for (unsigned eye = 0; eye < 2u; ++eye) {
+        const D3D11_VIEWPORT area = place(eye, stereo_.mode);
+        utility_draw(Utility::Blit, eyes[eye]->view.Get(), nullptr, 0u, area,
+                     gpu::rect(static_cast<int>(area.TopLeftX), static_cast<int>(area.TopLeftY),
+                               static_cast<int>(area.TopLeftX + area.Width), static_cast<int>(area.TopLeftY + area.Height)));
+    }
+}
+
 bool RendererD3D11::present(const DisplayTexture* source, bool capture_backbuffer, bool black) {
     const GpuPassScope scope{*this, GpuPass::Present};
     present_black_ = black;
@@ -1685,7 +1749,11 @@ bool RendererD3D11::present(const DisplayTexture* source, bool capture_backbuffe
         // A test snapshot also keeps the picture itself, before it is scaled to the window.
         static_cast<void>(debug_copy_selected_display_to_readback(*source));
     }
-    draw_presented_picture(backbuffer_rtv_.Get(), *source->texture, source->width, source->height, content);
+    if (!present_black_ && stereo::active(stereo_) && stereo_left_ != nullptr && stereo_left_->texture) {
+        draw_stereo_picture(backbuffer_rtv_.Get(), *source->texture, content);
+    } else {
+        draw_presented_picture(backbuffer_rtv_.Get(), *source->texture, source->width, source->height, content);
+    }
     // The swap chain's buffer is not bound past here: the flip model takes it at present.
     context()->OMSetRenderTargets(0u, nullptr, nullptr);
     presented_ = true;

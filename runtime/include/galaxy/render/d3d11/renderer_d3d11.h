@@ -18,6 +18,7 @@
 #include "galaxy/content_viewport.h"
 #include "galaxy/platform_time.h"
 #include "galaxy/launch_args.h"
+#include "galaxy/render/stereo_shape.h"
 #include "galaxy/render/ambient_occlusion_objects.h"
 #include "galaxy/render/game_bloom_shape.h"
 #include "galaxy/render/scene_camera_shape.h"
@@ -226,6 +227,12 @@ public:
     [[nodiscard]] bool draw_shown_frame_pass(const FramePassRequest& params, const DisplayTexture& shown, TextureStore& textures);
     // `black`: the frame is presented black (the pass clears; the display picture is not drawn).
     bool present(const DisplayTexture* source, bool capture_backbuffer = false, bool black = false);
+    // Stereoscopic 3D: the next presents show `left` (an eye's picture) and the present's source (the other eye) by
+    // `settings` (stereo_shape.h); a mode of Off or no left picture presents the source alone. Kept until set again.
+    void set_stereo(const stereo::Settings& settings, const DisplayTexture* left) noexcept {
+        stereo_ = settings;
+        stereo_left_ = left;
+    }
     // draw.post (mod_post.h, mod_post_d3d11.cpp): `program` full screen over `picture` (the frame so far, from
     // take_frame_picture) into the scene target; `depth_known` the walker could give the depth terms. No motion here.
     void record_mod_post(const ModPostProgram& program, ModPostConstants constants, const gpu::TextureRef& picture,
@@ -418,7 +425,7 @@ private:
         std::uint8_t channels = 0;  // its view's channel form (TextureBackend::write_view)
     };
     // The renderer's own full-screen draws (utility_shader_table.inc compiled for shader model 5.0, and the depth clear).
-    enum class Utility : std::uint8_t { Blit, DepthResolve, Convert, DisplayFilter, DepthCopy, Count };
+    enum class Utility : std::uint8_t { Blit, DepthResolve, Convert, DisplayFilter, DepthCopy, StereoCompose, Count };
     // How one of them treats depth and stencil.
     enum class DepthUse : std::uint8_t { None, Resolve, Count };
     class GpuPassScope {
@@ -498,7 +505,7 @@ private:
     // writes (D3D11_COLOR_WRITE_ENABLE_*), `source` its t0.
     void utility_draw(Utility shader, ID3D11ShaderResourceView* source, const void* constants, std::size_t constant_bytes,
                       const D3D11_VIEWPORT& viewport, const gpu::Rect& rect, std::uint8_t write_mask = 0xFu,
-                      DepthUse depth = DepthUse::None);
+                      DepthUse depth = DepthUse::None, ID3D11ShaderResourceView* second = nullptr);
     void refresh_display_rate(bool ask);
     void follow_window_and_resize();
     void report_present_stats(double pace_wait_ms, double present_ms);
@@ -506,6 +513,10 @@ private:
     void gpu_pass(GpuPass pass);
     // The picture as the window shows it, drawn into `target`: black, the picture in its content rectangle through the
     // post chain or the plain blit.
+    // The two eyes into the window (stereo_shape.h): halves by the plain blit, the mixed modes by one pass.
+    void draw_stereo_picture(ID3D11RenderTargetView* target, const d3d11::Texture& right, const galaxy::ContentViewport& content);
+    stereo::Settings stereo_{};
+    const DisplayTexture* stereo_left_ = nullptr;
     void draw_presented_picture(ID3D11RenderTargetView* target, const d3d11::Texture& picture, unsigned width, unsigned height,
                                 const galaxy::ContentViewport& content);
 
