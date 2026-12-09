@@ -805,6 +805,26 @@ static void apply_mouse_look(HWND hwnd, bool front_lost = false) noexcept {
 // Stereoscopic 3D hotkeys while a 3D mode is on and no menu has the key: Ctrl and Left or Right the separation, Ctrl and
 // Up or Down the convergence, Ctrl and Page Up or Page Down the HUD depth; Alt instead of Ctrl takes bigger steps. The
 // config is saved with each press (a small file). True where the key was used.
+// Tells the taskbar that this window is full screen (or not): the shell decides from the window's size and focus when it
+// is activated, and a window that was activated while still cloaked (it opens hidden and is shown from its first picture)
+// leaves the taskbar over its bottom edge until the player alt-tabs. Runs on the window's own thread.
+void mark_fullscreen_window(HWND hwnd, bool fullscreen) noexcept {
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (SUCCEEDED(com) || com == RPC_E_CHANGED_MODE) {
+        ITaskbarList2* taskbar = nullptr;
+        if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&taskbar))) &&
+            taskbar != nullptr) {
+            if (SUCCEEDED(taskbar->HrInit())) {
+                (void)taskbar->MarkFullscreenWindow(hwnd, fullscreen ? TRUE : FALSE);
+            }
+            taskbar->Release();
+        }
+        if (SUCCEEDED(com)) {
+            CoUninitialize();
+        }
+    }
+}
+
 bool stereo_hotkey(WPARAM key) {
     if (!kStereoBackend) {
         return false;
@@ -867,6 +887,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE) == 0 && IsWindowVisible(hwnd)) {
             (void)SetForegroundWindow(hwnd);
             (void)SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            mark_fullscreen_window(hwnd, true);
         }
         return 0;
     }
@@ -960,6 +981,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             // Full screen entered or left: the renderer asks again whether the display is variable (G2.3.5 point 5 (a)).
             if (host_window::borderless_active.exchange(placement->borderless, std::memory_order_acq_rel) != placement->borderless) {
                 galaxy::render::g_display_recheck.store(true, std::memory_order_release);
+                if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE) == 0) {
+                    mark_fullscreen_window(hwnd, placement->borderless);
+                }
             }
         }
         return 0;
