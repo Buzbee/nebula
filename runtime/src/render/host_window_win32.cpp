@@ -872,6 +872,15 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             apply_mouse_look(hwnd, msg == WM_KILLFOCUS || (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE));
         }
     }
+    if (msg == WM_ACTIVATE && host_window::borderless_active.load(std::memory_order_acquire) &&
+        (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE) == 0) {
+        // A borderless window is above the taskbar while it is the active one, whatever the shell makes of it (the shell
+        // hides the taskbar for a full screen window by its own timing, and a window that was shown cloaked can miss it),
+        // and an ordinary window again when it is not, so another program's window, the task manager's or a dialog, can
+        // come in front of it.
+        (void)SetWindowPos(hwnd, LOWORD(wp) != WA_INACTIVE ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                           SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
     if (msg == galaxy::host::kNativeMouseLookMessage) {
         // The game's controller read changed what the look wants.
         apply_mouse_look(hwnd);
@@ -894,7 +903,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 }
             }
             (void)SetForegroundWindow(hwnd);
-            (void)SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            (void)SetWindowPos(hwnd, GetForegroundWindow() == hwnd ? HWND_TOPMOST : HWND_TOP, 0, 0, 0, 0,
+                               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             mark_fullscreen_window(hwnd, true);
         }
         return 0;
