@@ -802,6 +802,28 @@ static void apply_mouse_look(HWND hwnd, bool front_lost = false) noexcept {
     act_mouse_look(hwnd, s_mouse_look.update(window), was_held);
 }
 
+// Brings the window to the front as the active one, past the foreground lock (see its use at the first picture).
+void take_foreground(HWND hwnd) noexcept {
+    if (GetForegroundWindow() == hwnd) {
+        return;
+    }
+    INPUT keys[2]{};
+    keys[0].type = INPUT_KEYBOARD;
+    keys[0].ki.wVk = VK_F24;
+    keys[1] = keys[0];
+    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    (void)SendInput(2u, keys, sizeof(INPUT));
+    const HWND front = GetForegroundWindow();
+    const DWORD front_thread = front != nullptr ? GetWindowThreadProcessId(front, nullptr) : 0u;
+    const DWORD this_thread = GetCurrentThreadId();
+    const bool attached = front_thread != 0u && front_thread != this_thread && AttachThreadInput(this_thread, front_thread, TRUE);
+    (void)BringWindowToTop(hwnd);
+    (void)SetForegroundWindow(hwnd);
+    if (attached) {
+        (void)AttachThreadInput(this_thread, front_thread, FALSE);
+    }
+}
+
 // Tells the taskbar that this window is full screen (or not): the shell decides from the window's size and focus when it
 // is activated, and a window that was activated while still cloaked (it opens hidden and is shown from its first picture)
 // leaves the taskbar over its bottom edge until the player alt-tabs. Runs on the window's own thread.
@@ -894,15 +916,12 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // stay out of the way (a test's --no-focus run, a hidden one) is left as it is.
         if (host_window::borderless_active.load(std::memory_order_acquire) &&
             (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE) == 0 && IsWindowVisible(hwnd)) {
-            // The shell looks for a full screen window when the foreground window changes, and this one was foreground
-            // while still cloaked. Handing the foreground to the taskbar and straight back (what an alt-tab does) makes
-            // it look again.
-            if (GetForegroundWindow() == hwnd) {
-                if (const HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr); tray != nullptr) {
-                    (void)SetForegroundWindow(tray);
-                }
-            }
-            (void)SetForegroundWindow(hwnd);
+            // Windows refuses the foreground to a program that did not get the last input, and this one has been loading
+            // since it was started (from a terminal, a shortcut), so SetForegroundWindow alone leaves another window in
+            // front: the window is then not the active one, and the taskbar stays over it until a click activates it.
+            // A key press of its own (a key no program has) counts as the input that lets it take the foreground, and the
+            // foreground thread's input state is shared while it does.
+            take_foreground(hwnd);
             (void)SetWindowPos(hwnd, GetForegroundWindow() == hwnd ? HWND_TOPMOST : HWND_TOP, 0, 0, 0, 0,
                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             mark_fullscreen_window(hwnd, true);
