@@ -557,7 +557,7 @@ endif()
 add_executable(nebula_native_host host/host_main.cpp ../runtime/src/whole_lines.cpp ../runtime/src/host_extension.cpp ../runtime/src/luma_services_host.cpp ../runtime/src/luma_system.cpp ../runtime/src/live_pause.cpp ../runtime/src/luma_mods.cpp ../runtime/src/luma_fs.cpp ../runtime/src/luma_net.cpp ../runtime/src/luma_net_reach.cpp ../runtime/src/luma_assets.cpp ../runtime/src/luma_audio.cpp ../runtime/src/luma_capture.cpp
     ../runtime/src/luma_input.cpp ../runtime/src/input/mod_actions.cpp ../runtime/src/input_bindings.cpp
     ../runtime/src/mod_log.cpp ../runtime/src/mod_check.cpp ../runtime/src/luma_game_store.cpp ../runtime/src/mod_screens.cpp ../runtime/src/mod_start_check.cpp ../runtime/src/mod_plugins.cpp ../runtime/src/game_module.cpp host/luma_guard.cpp host/crash_watch.cpp
-    ../runtime/src/luma.cpp ../runtime/src/mods.cpp ../runtime/src/mod_consent.cpp ../runtime/src/texture_categories.cpp ../runtime/src/dolphin_pack.cpp ../runtime/src/mod_xml.cpp ../runtime/src/atomic_file.cpp ../runtime/src/save_files.cpp ../runtime/src/asset_store.cpp ../runtime/src/async_read.cpp
+    ../runtime/src/luma.cpp ../runtime/src/dev_session.cpp ../runtime/src/mods.cpp ../runtime/src/mod_consent.cpp ../runtime/src/texture_categories.cpp ../runtime/src/dolphin_pack.cpp ../runtime/src/mod_xml.cpp ../runtime/src/atomic_file.cpp ../runtime/src/save_files.cpp ../runtime/src/asset_store.cpp ../runtime/src/async_read.cpp
     ../runtime/src/crash_report.cpp ../runtime/src/discord_presence.cpp ../runtime/src/mii_import.cpp
     ../runtime/src/mii_formats.cpp ../runtime/src/pointer_control.cpp
     # The start check asks whether the compiler of mods' programs is there (mod_start_check.cpp): the same answer as
@@ -585,9 +585,16 @@ if(NEBULA_SANITIZE)
     target_link_options(nebula_native_host PRIVATE -fsanitize=${NEBULA_SANITIZE})
 endif()
 
-# The game's unit tests (native/tests/CMakeLists.txt), where the build runs its own programs.
+# The game's unit tests (native/tests/CMakeLists.txt), where the build runs its own programs. A toolchain file that
+# names the system (platform/apple/toolchain.cmake) makes CMake call any build a cross build; one for this machine's
+# own system and processor still runs what it builds.
 option(NEBULA_NATIVE_TESTS "Build the game's unit tests" ON)
-if(NEBULA_NATIVE_TESTS AND NOT ANDROID AND NOT IOS AND NOT CMAKE_CROSSCOMPILING)
+set(nebula_runs_its_programs ON)
+if(CMAKE_CROSSCOMPILING AND NOT (CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME
+                                 AND CMAKE_SYSTEM_PROCESSOR STREQUAL CMAKE_HOST_SYSTEM_PROCESSOR))
+    set(nebula_runs_its_programs OFF)
+endif()
+if(NEBULA_NATIVE_TESTS AND NOT ANDROID AND NOT IOS AND nebula_runs_its_programs)
     include(tests/CMakeLists.txt)
 endif()
 

@@ -29,7 +29,7 @@ OUTPUT = os.path.join(ROOT, 'native', 'petari', 'src', 'Game', 'System', 'Nebula
 CRASH_OUTPUT = os.path.join(ROOT, 'runtime', 'src', 'crash_text_table.inc')
 HOST_TEXT = ['runtime/src/ui/settings_*_page.cpp', 'runtime/src/ui/settings_model.cpp', 'runtime/src/render/host_window_win32.cpp',
              'runtime/src/ui/native_settings.cpp', 'runtime/src/mod_import.cpp', 'runtime/src/mods.cpp', 'runtime/src/luma.cpp',
-             'runtime/src/mod_plugins.cpp', 'runtime/include/galaxy/picked_files.h', 'runtime/src/mii_formats.cpp',
+             'runtime/src/mod_plugins.cpp', 'runtime/include/galaxy/mod_load_sentence.h', 'runtime/include/galaxy/picked_files.h', 'runtime/src/mii_formats.cpp',
              'runtime/src/mii_import.cpp', 'runtime/src/ui/benchmark_menu.cpp', 'platform/sdl/host_window_sdl.cpp',
              'platform/apple/host_window_apple.mm', 'runtime/src/mod_check.cpp']
 INSTALLER_TEXT = 'installer/native/*.cpp'
@@ -43,7 +43,7 @@ HOST_NOT_SHOWN = {'SSAO', 'GTAO', 'SB4', 'SB5', '(BLUETOOTH)', '(BT)', '-OPTIONS
                   # pieces joined at run time whose whole texts have rows: "INPUT: AUTO (<device>)", "THE GAME RUNS AT 60. INTERPOLATION ..."
                   'INPUT: AUTO (', '. INTERPOLATION ADDS FRAMES BETWEEN',
                   # the mods: unavailable buttons, hex digits, the game's id, the head of "ON (1 OF 2)"
-                  '-ABOUT', '-DETAILS', '-PICK', '0123456789ABCDEF', 'RMG', 'ON (',
+                  '-ABOUT', '-DETAILS', '-PICK', '-REMOVE', '-BLOCK', '0123456789ABCDEF', 'RMG', 'ON (',
                   # HDR CALIBRATION's button while the picture is not HDR (the CALIBRATE row is its text)
                   '-CALIBRATE'}
 

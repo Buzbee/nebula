@@ -28,6 +28,10 @@ On Linux (the container suite) the same with the platform's names: nebula (Vulka
 vulkan), libsmg_game.so (and libsmg_game_plain.so), libnebula_test_extension.so, luma-test.so, libnebula_import.so and
 nebula-import; the mods' code is code/linux-x64/mod.so, and the game runs on whatever X display DISPLAY names (a
 virtual one in the container).
+On macOS the same with the app's files taken out of Nebula.app: Nebula (Metal only: give --renderer metal),
+libsmg_game.dylib (and libsmg_game_plain.dylib) and the three .metallib files of its Resources, which a program outside
+an app reads from its own folder; libnebula_test_extension.so and luma-test.dylib; no importer library, since the
+importer is linked into the program (platform/apple/metal.cmake). The mods' code is code/macos-arm64/mod.dylib.
 """
 import argparse
 import datetime
@@ -52,6 +56,20 @@ RUNNER_VERSION = "1.0"
 HARNESS = 1
 TREE = pathlib.Path(__file__).resolve().parents[2]
 CAPABILITIES = TREE / "tools" / "lumacore" / "capabilities.json"
+
+
+def gate_module(name):
+    """tools/gate/<name>.py, the source tree's own run control (the speed measure's wait, the self-test guard, the
+    measurement lock), or None in the test kit Nebula ships beside the game, which has no tools/gate (MODQA-020)."""
+    import importlib
+    folder = pathlib.Path(__file__).resolve().parents[1] / "gate"
+    if not (folder / (name + ".py")).is_file():
+        return None
+    sys.path.insert(0, str(folder))
+    try:
+        return importlib.import_module(name)
+    finally:
+        sys.path.remove(str(folder))
 GAME_HALF_ID = "luma-test"
 # The platform the runner drives: its game by renderer, its game module, test extension, importer (library and program)
 # and game half by file name, and where a mod's code lies (luma.md 6: code/<platform>/mod.<ending>).
@@ -62,6 +80,11 @@ HOSTS = {
     "Linux": {"platform": "linux-x64", "exes": {"vulkan": "nebula"}, "game": "libsmg_game.so", "plain": "libsmg_game_plain.so",
               "extension": "libnebula_test_extension.so", "importer": "libnebula_import.so",
               "importer_exe": "nebula-import", "half": "luma-test.so", "ending": ".so"},
+    # The importer is in the program; the Metal libraries go beside the run's copy of it, out of the app.
+    "Darwin": {"platform": "macos-arm64" if platform.machine() == "arm64" else "macos-x64", "exes": {"metal": "Nebula"},
+               "game": "libsmg_game.dylib", "plain": "libsmg_game_plain.dylib", "extension": "libnebula_test_extension.so",
+               "importer": None, "importer_exe": "nebula-import", "half": "luma-test.dylib", "ending": ".dylib",
+               "beside": ("programs_2_4.metallib", "programs_3_0.metallib", "utility.metallib")},
 }
 HOST = HOSTS.get(platform.system(), HOSTS["Windows"])
 HOST["code"] = "code/%s/mod%s" % (HOST["platform"], HOST["ending"])
@@ -1868,10 +1891,13 @@ def asked_store_version(library, function=STORE_VERSION_FUNCTION):
 def build_store_version(bin_folder):
     """(the store version the game data of this build must have, whose it is): the one its own importer writes, so that an older
     build is played with its own data; this tree's store_version.inc where the importer cannot be asked."""
-    asked = asked_store_version(pathlib.Path(bin_folder) / HOST["importer"])
+    asked = asked_store_version(pathlib.Path(bin_folder) / HOST["importer"]) if HOST["importer"] else None
     if asked is not None:
         return asked, "this build's, from its own importer,"
-    return int((TREE / "runtime" / "include" / "galaxy" / "store_version.inc").read_text(encoding="utf-8").strip()), "this tree's"
+    inc = TREE / "runtime" / "include" / "galaxy" / "store_version.inc"
+    if not inc.is_file():
+        raise EnvRefused("the importer in %s did not say which game data it writes: is the Nebula folder complete?" % bin_folder)
+    return int(inc.read_text(encoding="utf-8").strip()), "this tree's"
 
 
 def run_pause(args):
@@ -1879,12 +1905,9 @@ def run_pause(args):
     lock = getattr(args, "yield_lock", None)
     if not lock or platform.system() != "Windows":
         return None
-    _gate = str(pathlib.Path(__file__).resolve().parents[1] / "gate")
-    sys.path.insert(0, _gate)
-    try:
-        import yielding
-    finally:
-        sys.path.remove(_gate)
+    yielding = gate_module("yielding")
+    if yielding is None:
+        raise EnvRefused("--yield-lock needs tools/gate/yielding.py, which this test kit does not have")
     return yielding.Pause(lock, say=lambda text: print(text, flush=True))
 
 
@@ -1902,7 +1925,7 @@ def run_one(test, renderer, args, run_folder, previous):
     if not extension.is_file():
         raise HarnessError("%s is not there (the test extension)" % extension)
     # nebula_import.dll gives refusals their words; a run without it would prove only codes, so it is required.
-    for need in (exe, bin_folder / HOST["game"], bin_folder / HOST["importer"]):
+    for need in [exe, bin_folder / HOST["game"]] + ([bin_folder / HOST["importer"]] if HOST["importer"] else []):
         if not need.is_file():
             raise HarnessError("the bin folder has no %s" % need.name)
     # The pak must be of the store version of the build it is played with (the host refuses another at its start: "need importing
@@ -1932,7 +1955,7 @@ def run_one(test, renderer, args, run_folder, previous):
     frozen = {}
     # The plain module when the bin folder has it: without it the game loads the rows module and says so.
     plain = (HOST["plain"],) if (bin_folder / HOST["plain"]).is_file() else ()
-    for name in (exe.name, HOST["game"]) + plain:
+    for name in (exe.name, HOST["game"]) + plain + HOST.get("beside", ()):
         shutil.copy2(bin_folder / name, run_folder / "bin" / name)  # copy2: the program keeps its mode on Linux
         frozen[name] = sha256(run_folder / "bin" / name)
     copy_sanitizer_runtime(bin_folder, run_folder / "bin", frozen)
@@ -1949,8 +1972,9 @@ def run_one(test, renderer, args, run_folder, previous):
         shutil.copy2(bin_folder / HOST["importer_exe"], run_folder / "bin" / HOST["importer_exe"])
     # The game loads the importer's library from its own folder (mod_plugins.cpp validate_message): a run without it
     # gets refusals as codes, so it is frozen with the rest.
-    shutil.copyfile(bin_folder / HOST["importer"], run_folder / "bin" / HOST["importer"])
-    frozen[HOST["importer"]] = sha256(run_folder / "bin" / HOST["importer"])
+    if HOST["importer"]:
+        shutil.copyfile(bin_folder / HOST["importer"], run_folder / "bin" / HOST["importer"])
+        frozen[HOST["importer"]] = sha256(run_folder / "bin" / HOST["importer"])
     # The mods the game comes with (LumaKit), where Setup puts them: the game installs them into the run's mods folder
     # at start, as it does for a player (host_main.cpp, install_shipped_mods).
     shipped = sorted((bin_folder / "luma" / "mods").glob("*.luma"))
@@ -3396,7 +3420,10 @@ def run_tests(args):
         # An Android device over adb (luma_test_android.py): this runner's tests, its platform's names, the start
         # moved to the device. The test app must be there with its game (luma_test_android.py prepare).
         import importlib.util
-        spec = importlib.util.spec_from_file_location("luma_test_android", TREE / "tools" / "lumacore" / "luma_test_android.py")
+        android_runner = TREE / "tools" / "lumacore" / "luma_test_android.py"
+        if not android_runner.is_file():
+            raise EnvRefused("--device runs need luma_test_android.py, which this test kit does not have")
+        spec = importlib.util.spec_from_file_location("luma_test_android", android_runner)
         android = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(android)
         device = android.Device(args.device)
@@ -3459,7 +3486,7 @@ def run_tests(args):
                     all_pass = False
                 if verdict not in ("crashed",) and (run_folder / "bin").exists():
                     for p in (run_folder / "bin").iterdir():
-                        if p.is_file() and (p.suffix in (".exe", ".dll", ".pdb", ".so") or p.name in EXES.values()
+                        if p.is_file() and (p.suffix in (".exe", ".dll", ".pdb", ".so", ".dylib") or p.name in EXES.values()
                                             or p.name == HOST["importer_exe"]):
                             held = remove_binary(p, test["limit"])
                             if held is not None:
@@ -3642,15 +3669,9 @@ def write_refs(args):
 
 def main():
     # A self-test that starts this tool as a child process runs it under the live-state guard (tools/gate/selftest_guard.py).
-    import pathlib as _pathlib
-    import sys as _sys
-    _gate = str(_pathlib.Path(__file__).resolve().parents[1] / "gate")
-    _sys.path.insert(0, _gate)
-    try:
-        import selftest_guard
-    finally:
-        _sys.path.remove(_gate)
-    selftest_guard.install_if_asked()
+    selftest_guard = gate_module("selftest_guard")
+    if selftest_guard is not None:
+        selftest_guard.install_if_asked()
     # Names and reasons may be any language (a Japanese object name): the console or the file the output goes
     # to takes them as UTF-8, whatever the system's code page.
     for stream in (sys.stdout, sys.stderr):
@@ -3702,17 +3723,15 @@ def main():
     refs.add_argument("--run", required=True)
     refs.add_argument("--looked", action="store_true")
     args = parser.parse_args()
+    if args.command == "run" and args.yield_lock and platform.system() == "Windows" and gate_module("yielding") is None:
+        print("luma_test.py: env: --yield-lock needs tools/gate/yielding.py, which this test kit does not have", file=sys.stderr)
+        return ENV_EXIT
     if args.command == "run":
         if not args.device and not os.environ.get("NEBULA_SELF_TEST"):
             # Started by hand while a speed measure runs: wait for it (at most 15 minutes; the gate, a landing and the measure
             # itself set NEBULA_NO_MEASURE_WAIT). A run on the tablet needs no quiet PC.
-            _gate = str(pathlib.Path(__file__).resolve().parents[1] / "gate")
-            sys.path.insert(0, _gate)
-            try:
-                import measure_wait
-            finally:
-                sys.path.remove(_gate)
-            if measure_wait.wait(minutes=None if os.environ.get("NEBULA_MEASURE_WAIT_MINUTES") else measure_wait.AGENT_MINUTES) == "went on":
+            measure_wait = gate_module("measure_wait")
+            if measure_wait is not None and measure_wait.wait(minutes=None if os.environ.get("NEBULA_MEASURE_WAIT_MINUTES") else measure_wait.AGENT_MINUTES) == "went on":
                 # Never a game beside a running measure: it spoils the figures the landing judges (AGENT.md section 9).
                 print("luma_test.py: env: the speed measure still runs after %g minutes: nothing is started; run the command again when "
                       "it has ended" % measure_wait.AGENT_MINUTES, file=sys.stderr)

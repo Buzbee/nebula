@@ -12,8 +12,8 @@ In this quickstart, you make a mod that shows how many times Mario has jumped, i
 
 ## Prerequisites
 
-* Nebula, installed with Nebula Setup.
 * LumaLink. For more information, see [Installing LumaLink](installing-lumalink.md).
+* Nebula 2.0.0, installed with Nebula Setup, to test and play the mod. LumaLink builds, checks and packs the mod without it.
 
 ## Creating the mod
 
@@ -23,7 +23,7 @@ In this quickstart, you make a mod that shows how many times Mario has jumped, i
    lumalink new jump-counter --id jump-counter --name "Jump Counter" --summary "Counts Mario's jumps in the top left corner." --author YOUR-NAME
    ```
 
-   Replace YOUR-NAME with your name. LumaLink writes `jump-counter/luma.json` with the mod's name, ID and version, and creates an empty `base` layer.
+   Replace YOUR-NAME with your name. LumaLink writes `jump-counter/luma.json` with the mod's name, ID, version and the Nebula releases it runs on (`"nebula": ">=2.0.0"`), and creates an empty `base` layer.
 
 1. Add LumaKit to the mod's needs. LumaKit draws the counter.
 
@@ -114,9 +114,6 @@ hook before Mario::tryJump() {
    ```
 
 LumaLink starts the game hidden and silent with your mod, enters Good Egg Galaxy, presses <kbd>A</kbd> once, and takes a picture before and after the jump. The test passes when the mod log contains `jump 1`. The pictures are saved in the run folder that LumaLink prints.
-
-> [!NOTE]
-> In the current version, a LumaKit HUD element created in `on start` stops the game at its first screen, so this test does not pass yet. The mod builds and checks without errors.
 
 For more information, see [Testing a mod](../how-tos/testing-a-mod.md).
 

@@ -40,6 +40,21 @@ extern std::atomic<double> measured_present_hz;
 // The mouse wheel's turn the game has not taken yet (pointer_wheel in nebula_game_api.h), in 120ths of a notch,
 // positive away from the player; the settings menu takes the wheel itself while it shows.
 extern std::atomic<std::int32_t> pointer_wheel;
+// The mouse for mods (input 1.5's mouse_state and mouse_wheel), written by the window as the mouse moves (any thread):
+// the cursor in the client's pixels, the buttons held (left, right, middle, X1, X2: bits 0 to 4, LUMA_INPUT_MOUSE_*),
+// whether it is over the client, whether a mouse has been used this session, and the wheel's turn the mods have not
+// taken, in 120ths of a notch (the game's turn: none while the settings menu takes the wheel). The host hands them to
+// the input service at each game frame's start.
+extern std::atomic<float> mod_mouse_x;
+extern std::atomic<float> mod_mouse_y;
+extern std::atomic<std::uint32_t> mod_mouse_buttons;
+extern std::atomic<bool> mod_mouse_over;
+extern std::atomic<bool> mod_mouse_seen;
+extern std::atomic<std::int32_t> mod_wheel;
+// A mouse button (bit 0 to 4, as mod_mouse_buttons) pressed or let go.
+void mod_mouse_button(unsigned bit, bool down) noexcept;
+// The cursor at (x, y) in the client's pixels, over the client or not.
+void mod_mouse_at(float x, float y, bool over) noexcept;
 extern std::atomic<bool> borderless_active;
 // The last internal resolution refused for the video-memory budget (0: none).
 // The window is being moved or sized.
@@ -151,9 +166,11 @@ enum class FilePick { Miis, ModArchives, ModFolders, Saves };
 // those it could not copy and whether the device was full. Saves picks one file.
 void pick_files(FilePick kind, std::function<void(galaxy::PickedFiles)> done);
 // The platform's save dialog for a file the game made (an export): the player chooses where it goes, under `file`'s
-// name, and it is copied there. `done` runs off the window's thread.
+// name, and it is copied there. `kind` is the dialog's title and file type: the saves' .zip or a modpack's .lumas (it
+// was the saves' for a modpack too: MODQA-044). `done` runs off the window's thread.
 enum class SaveCopy { Saved, Cancelled, Failed };
-void save_copy(const std::filesystem::path& file, std::function<void(SaveCopy)> done);
+enum class SaveKind { Saves, Modpack };
+void save_copy(const std::filesystem::path& file, SaveKind kind, std::function<void(SaveCopy)> done);
 // Shows a folder of the game's in the platform's file manager; folders_open is false where none can (Android: the
 // app's own storage is private to it).
 void open_folder(const std::filesystem::path& folder);
@@ -206,10 +223,17 @@ void save_native_settings_now();
 // layer's drawables, each with the time it will be shown: the layer it runs on (null: none, the older link and the
 // layer's own drawables as before). Nothing where the system has no such link.
 void metal_link_layer(void* layer) noexcept;
+// The extended dynamic range the window's display can show, as the main thread last read it: its brightest value over
+// SDR white (NSScreen maximumPotentialExtendedDynamicRangeColorComponentValue, UIScreen potentialEDRHeadroom); 1: SDR
+// only. Any thread.
+[[nodiscard]] float metal_edr_headroom() noexcept;
 // The link's next drawable (a retained CAMetalDrawable*, the caller's to release) and the time it will be shown
 // (CACurrentMediaTime's seconds), waiting up to `wait_ns`. False where no link gives drawables or none came in time
 // (a held link, a display that gives it no updates): the caller takes the layer's own.
 [[nodiscard]] bool metal_link_drawable(void*& drawable, double& shown_at, std::int64_t wait_ns) noexcept;
+// A drawable metal_link_drawable gave (retained; the call takes it) handed back unused, for the next picture to take,
+// unless the link has given a newer one meanwhile.
+void metal_link_give_back(void* drawable, double shown_at) noexcept;
 // The link gives the drawables, each shown at its update's time: the display holds a picture to it (false: no link, or
 // one let go of). Any thread.
 [[nodiscard]] bool metal_link_runs() noexcept;

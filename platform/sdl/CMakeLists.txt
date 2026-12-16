@@ -204,6 +204,7 @@ add_library(galaxy_render_vk STATIC
     ${rt}/stats.cpp
     ${rt}/input_bindings.cpp
     ${rt}/input/mod_actions.cpp
+    ${rt}/ui/rich_text.cpp
     ${rt}/host_pointer_events.cpp
     ${rt}/input/wiimote_motion.cpp
     ${rt}/input/controls_engine.cpp
@@ -227,6 +228,7 @@ add_library(galaxy_render_vk STATIC
     ${rt}/mii_formats.cpp
     ${rt}/mod_xml.cpp
     ${rt}/luma.cpp
+    ${rt}/dev_session.cpp
     ${rt}/mod_log.cpp
     ${rt}/mod_check.cpp
     ${rt}/luma_game_store.cpp
@@ -244,8 +246,9 @@ add_library(galaxy_render_vk STATIC
     ${rt}/discord_presence.cpp
     ${rt}/controller_roster.cpp
     ${rt}/wiimote_speaker.cpp)
-# Mod import (folders and archives).
-if(NOT IOS)
+# Mod import (folders and archives), on iOS as well: the importer is the same, the archives come from the document
+# picker or Nebula's folder in the Files app.
+if(TRUE)
     set(NEBULA_ARCHIVE_SOURCES "${nebula_root}/third_party/archive" CACHE PATH "zlib, xz and libarchive sources")
     include("${nebula_root}/cmake/archive_deps.cmake")
     target_sources(galaxy_render_vk PRIVATE ${rt}/mod_import.cpp)
@@ -253,10 +256,12 @@ if(NOT IOS)
     # The host's stand-in importer (host_window_sdl.cpp) is for the systems without this one.
     target_compile_definitions(galaxy_render_vk PUBLIC NEBULA_MOD_IMPORT=1)
 endif()
-# TLS (BoringSSL) and gzip answers for the net services (luma_net.cpp, net 1.3), on every platform this builds.
+# TLS (BoringSSL) and gzip answers for the net services (luma_net.cpp, net 1.3), on every platform this builds; mods'
+# WebP pictures (texture_pack_codecs.cpp).
 include("${nebula_root}/third_party/boringssl.cmake")
 include("${nebula_root}/third_party/zlib_inflate.cmake")
-target_link_libraries(galaxy_render_vk PRIVATE nebula_bssl_ssl nebula_zinflate)
+include("${nebula_root}/third_party/libwebp.cmake")
+target_link_libraries(galaxy_render_vk PRIVATE nebula_bssl_ssl nebula_zinflate nebula_webpdec)
 # Save import (save_transfer.cpp) checks a GameData.bin with the game's own check (SaveFileFormat.hpp).
 set_property(SOURCE ${rt}/save_transfer.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${nebula_root}/native/petari/include")
 target_include_directories(galaxy_render_vk PUBLIC "${nebula_root}/runtime/src")
@@ -288,8 +293,12 @@ if(TARGET nebula_fidelityfx_vk)
 endif()
 
 # SDL3: the window, Vulkan surface, audio, gamepads and touch. Android loads libSDL3.so from SDL's Java activity.
-set(SDL_SHARED ON CACHE BOOL "" FORCE)
-set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+# Apple's build (platform/apple) asks for the static library instead (NEBULA_SDL_STATIC): an iPhone app carries no loose
+# dylib, and SDL3::SDL3 is then the static one.
+if(NOT NEBULA_SDL_STATIC)
+    set(SDL_SHARED ON CACHE BOOL "" FORCE)
+    set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+endif()
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 add_subdirectory("${NEBULA_SDL_DIR}" SDL3 EXCLUDE_FROM_ALL)
