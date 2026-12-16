@@ -670,6 +670,8 @@ void install_host_pointer_provider(HostPointerProvider) noexcept {}
 void install_host_pointer_transition_provider(HostPointerTransitionProvider) noexcept {}
 void install_native_keyboard_capture_provider(NativeKeyboardCaptureProvider) noexcept {}
 void install_native_settings_pad_hooks(NativeSettingsVisibleProvider, NativeSettingsKeySink) noexcept {}
+// The settings overlay's remote-input path is the Windows host's; the SDL host has no such overlay pad, so a remote is never held at rest.
+bool native_settings_remote_input(const galaxy::input::PlayerInput&) { return false; }
 
 
 }  // namespace galaxy::host
