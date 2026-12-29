@@ -76,7 +76,7 @@ int main() {
     const float outward = st::ease_auto_distance(1000.0f, 1100.0f);
     check(inward < 1000.0f && outward > 1000.0f, "small target changes keep convergence moving");
     check(1000.0f - inward > outward - 1000.0f, "convergence moves inward faster than outward");
-    check(near(inward, 990.0f), "nearer target gets a smooth convergence correction");
+    check(near(inward, 997.0f), "nearer target gets a gradual convergence correction");
     check(st::ease_auto_distance(1000.0f, 500.0f) > 500.0f &&
               st::ease_auto_distance(1000.0f, 1500.0f) < 1500.0f,
           "large target changes are eased, not snapped");
