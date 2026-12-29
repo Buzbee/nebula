@@ -68,6 +68,16 @@ int main() {
     const float zero = st::auto_distance_for(a, 1.2f, 300.0f);
     check(near(zero, 300.0f, 0.5f), "comfort 0 puts the plane on the nearest thing");
 
+    const float inward = st::ease_auto_distance(1000.0f, 900.0f);
+    const float outward = st::ease_auto_distance(1000.0f, 1100.0f);
+    check(inward < 1000.0f && outward > 1000.0f, "small target changes keep convergence moving");
+    check(1000.0f - inward > outward - 1000.0f, "convergence moves inward faster than outward");
+    check(st::ease_auto_distance(1000.0f, 500.0f) > 500.0f &&
+              st::ease_auto_distance(1000.0f, 1500.0f) < 1500.0f,
+          "large target changes are eased, not snapped");
+    check(st::ease_auto_distance(0.0f, 500.0f) == 500.0f && st::ease_auto_distance(1000.0f, 0.0f) == 1000.0f,
+          "first and missing measurements");
+
     // Modes: every pixel has one eye (an anaglyph both); layout facts.
     const std::uint32_t W = 8, H = 4;
     int left_halves = 0, left_rows = 0, left_cols = 0, left_checks = 0;

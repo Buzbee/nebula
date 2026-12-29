@@ -2948,20 +2948,9 @@ void RenderCore::render_frame_on_thread(FrameChunk& chunk) {
                 walk_list(entry.data, entry.before != nullptr ? &entry.before->data : nullptr, time);
                 if (eye == 0) {
                     if (render_stereo_.auto_convergence && std::isfinite(stereo_nearest_w_)) {
-                        // The plane is held still while the measure stays within a fifth of it, and moves, slowly, only when the
-                        // nearest thing is really nearer or farther than the plane allows (a new room, a wall close by): a plane that
-                        // follows every change makes the depth of the whole scene breathe. It comes in about three times as fast as
-                        // it goes out. The first measure is taken as it is.
                         const float target = stereo::auto_distance_for(render_stereo_, stereo_nearest_p00_, stereo_nearest_w_);
                         if (target > 0.0f) {
-                            const float held = stereo_auto_distance_;
-                            if (held <= 0.0f) {
-                                stereo_auto_distance_ = target;
-                            } else if (target < held * 0.8f) {
-                                stereo_auto_distance_ = held + (target * 1.25f - held) * 0.03f;
-                            } else if (target > held * 1.25f) {
-                                stereo_auto_distance_ = held + (target * 0.8f - held) * 0.01f;
-                            }
+                            stereo_auto_distance_ = stereo::ease_auto_distance(stereo_auto_distance_, target);
                         }
                     }
                     const DisplayTexture* left = display_pictures_.latest();
