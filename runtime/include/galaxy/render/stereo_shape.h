@@ -119,7 +119,7 @@ inline constexpr float kMaxPopOutNdc = 0.03f;
     return inverse > 1.0f / kFarthestConvergence ? 1.0f / inverse : kFarthestConvergence;
 }
 
-// Smooth per-step target changes; bring the plane in faster than it moves back out.
+// React promptly to a nearer bound; move the plane back out slowly to avoid depth pumping.
 [[nodiscard]] inline float ease_auto_distance(float held, float target) noexcept {
     if (!(target > 0.0f) || !std::isfinite(target)) {
         return held;
@@ -127,7 +127,7 @@ inline constexpr float kMaxPopOutNdc = 0.03f;
     if (!(held > 0.0f) || !std::isfinite(held)) {
         return target;
     }
-    const float rate = target < held ? 0.03f : 0.01f;
+    const float rate = target < held ? 0.2f : 0.01f;
     return held + (target - held) * rate;
 }
 
