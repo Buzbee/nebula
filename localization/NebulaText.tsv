@@ -2708,7 +2708,7 @@ S.NEARER_THINGS_POP_OUT	Nearer things pop out
 S.ROW_INTERLACED	Row interlaced													
 S.SIDE_BY_SIDE	Side by side													
 S.SIDE_BY_SIDE_FULL	Side by side full													
-S.SQUEEZES_THE_PICTURE'S_RANGE_TO_HIDE_THE_FAINT_COPY_OF_THE_OTHER_EYE	Squeezes the picture's range to hide the faint copy of the other eye													
+S.SQUEEZES_THE_IMAGE'S_RANGE_TO_HIDE_THE_FAINT_COPY_OF_THE_OTHER_EYE	Squeezes the image's range to hide the faint copy of the other eye													
 S.THE_DISTANCE_THAT_SITS_AT_THE_SCREEN	The distance that sits at the screen													
 S.TOP_AND_BOTTOM	Top and bottom													
 S.TURNS_OFF_IN-BETWEEN_PICTURES	Turns off in-between pictures													

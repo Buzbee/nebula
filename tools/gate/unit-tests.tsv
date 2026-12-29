@@ -273,6 +273,7 @@ unit/windows	galaxy_start_watch_tests
 unit/windows	galaxy_stats_tests
 unit/windows	galaxy_stick_feel_tests
 unit/windows	galaxy_stick_shape_tests
+unit/windows	galaxy_stereo_shape_tests
 unit/windows	galaxy_streamline_constants_tests
 unit/windows	galaxy_streamline_plugins_tests
 unit/windows	galaxy_streamline_teardown_tests

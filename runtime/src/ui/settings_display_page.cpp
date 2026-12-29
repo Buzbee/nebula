@@ -167,7 +167,7 @@ std::vector<SettingsRow> display_page(const RenderConfig& render, const DisplayP
                             [](RenderConfig& draft, int delta) {
                                 draft.stereo_contrast = static_cast<unsigned>(std::clamp(static_cast<int>(draft.stereo_contrast) + delta * 5, 50, 100));
                             },
-                            "SQUEEZES THE PICTURE'S RANGE TO HIDE THE FAINT COPY OF THE OTHER EYE. 100% IS OFF; TRY 90%"});
+                            "SQUEEZES THE IMAGE'S RANGE TO HIDE THE FAINT COPY OF THE OTHER EYE. 100% IS OFF; TRY 90%"});
             std::snprintf(text, sizeof(text), "%u%%", render.stereo_black_floor);
             rows.push_back({"3D BLACK FLOOR", text,
                             [](RenderConfig& draft, int delta) {
