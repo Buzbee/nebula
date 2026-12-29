@@ -2686,6 +2686,12 @@ S.#D_MODE	3D mode
 S.#D_SEPARATION	3D separation													
 S.#D_SWAP_EYES	3D swap eyes													
 S.ANAGLYPH	Anaglyph													
+S.#D_AUTO_CONVERGENCE	3D auto convergence													
+S.#D_COMFORT_TARGET	3D comfort target													
+S.HOW_FAR_THE_NEAREST_THING_MAY_STAND_IN_FRONT_OF_THE_SCREEN	How far the nearest thing may stand in front of the screen													
+S.NEVER_PAST_#D_CONVERGENCE	Never past 3D convergence													
+S.PULLS_THE_SCREEN'S_PLANE_IN_SO_CLOSE_THINGS_DO_NOT_POP_OUT_TOO_FAR	Pulls the screen's plane in so close things do not pop out too far													
+S.#_PUTS_THE_PLANE_ON_IT	0 puts the plane on it													
 S.BRIGHTENS_THE_PICTURE_FOR_THE_LIGHT_#D_GLASSES_TAKE_AWAY	Brightens the picture for the light 3d glasses take away													
 S.CHECKERBOARD	Checkerboard													
 S.COLUMN_INTERLACED	Column interlaced													

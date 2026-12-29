@@ -54,6 +54,7 @@ inline constexpr std::string_view kEngineWriters[] = {
     "benchmark.cpp",    // its runs' own settings, put back when it ends
     "render_core.cpp",  // the first start's measured height and even frame rate
     "renderer_mtl.mm",  // the first start's upscaling on Apple's systems
+    "host_window_win32.cpp",  // the player's stereo hotkeys change settings outside the menu
     "host_main.cpp",    // the start, before there is a menu
     "mod_import.cpp",   // a mod installed, updated or removed: an action, asked for by its own page
     "luma_mods.cpp",    // a mod's option set by the mod (mods.set_option) or committed by its button: an action

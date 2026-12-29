@@ -20,6 +20,16 @@ monitor	config	render.monitor	text	-	-	Display	Monitor	confirm	-	y	y	desktop, mo
 window_width	config	render.window_width	int	1..2147483647	854	Display	Resolution	confirm	-	y	y	desktop, windowed	Resolution
 window_height	config	render.window_height	int	1..2147483647	480	Display	Resolution	confirm	-	y	y	desktop, windowed	Resolution
 aspect	config	render.aspect_mode	enum	auto|4:3|3:2|16:10|16:9|21:9|32:9|48:9	auto	Display	Aspect	now	-	y	y	-	Aspect ratio
+stereo_mode	config	render.stereo_mode	int	0..8	0	Display	StereoMode	now	-	y	-	Direct3D 12, Direct3D 11 and Vulkan	3D mode
+stereo_separation	config	render.stereo_separation	int	0..100/5	50	Display	StereoSeparation	now	-	y	-	3D mode on	3D separation
+stereo_convergence	config	render.stereo_convergence	int	0..100/5	50	Display	StereoConvergence	now	-	y	-	3D mode on	3D convergence
+stereo_hud_depth	config	render.stereo_hud_depth	int	0..200 (offset by 100)	100	Display	StereoHudDepth	now	-	y	-	3D mode on	3D HUD depth
+stereo_gamma	config	render.stereo_gamma	int	100..200/5	100	Display	StereoGamma	now	-	y	-	3D mode on	3D gamma
+stereo_contrast	config	render.stereo_contrast	int	50..100/5	100	Display	StereoContrast	now	-	y	-	3D mode on	3D ghost contrast
+stereo_black_floor	config	render.stereo_black_floor	int	0..20	0	Display	StereoBlackFloor	now	-	y	-	3D mode on	3D black floor
+stereo_swap_eyes	config	render.stereo_swap_eyes	bool	0|1	0	Display	StereoSwapEyes	now	-	y	-	3D mode on	3D swap eyes
+stereo_auto_convergence	config	render.stereo_auto_convergence	bool	0|1	0	Display	StereoAutoConvergence	now	-	y	-	3D mode on; off by default	3D auto convergence
+stereo_comfort	config	render.stereo_comfort	int	0..100/5	50	Display	StereoComfort	now	-	y	-	3D auto convergence on	3D comfort target
 present_mode	config	render.chosen.present_mode	enum	vsync|half|fast|immediate	immediate	Display	PresentMode	now	-	y	y	vsync on Apple's systems by default; immediate where the display's surface can show a picture before its refresh, fast where the renderer says so	Vertical sync
 hdr	config	render.hdr	bool	0|1	0	Display	Hdr	now	-	y	y	the display reports HDR	HDR
 paper_white	config	render.paper_white	int	80..500/10	200	Display	PaperWhite	now	-	y	y	HDR on	Paper white

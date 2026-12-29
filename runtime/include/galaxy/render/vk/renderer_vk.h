@@ -30,6 +30,7 @@
 #include "galaxy/render/program_table.h"
 #include "galaxy/render/renderer_common.h"
 #include "galaxy/render/scene_view.h"
+#include "galaxy/render/stereo_shape.h"
 #include "galaxy/render/rt/rt_backend.h"
 #include "galaxy/render/render_config.h"
 #include "galaxy/render/upscaler_status.h"
@@ -410,6 +411,11 @@ public:
     [[nodiscard]] bool draw_shown_frame_pass(const FramePassRequest& params, const DisplayTexture& shown, TextureStore& textures);
     // `black`: the frame is presented black (the pass clears; the display picture is not drawn).
     bool present(const DisplayTexture* source, bool capture_backbuffer = false, bool black = false);
+    // Stereoscopic 3D: the next presents show `left` and the present's source by `settings`; kept until set again.
+    void set_stereo(const stereo::Settings& settings, const DisplayTexture* left) noexcept {
+        stereo_ = settings;
+        stereo_left_ = left;
+    }
 
     // The 2D layer at the window's resolution (render_hud_at_output): at the scene's end the scene target is resampled into
     // an scene target at the window's scale, which the 2D layer and the display copy then use, until end_output_scene.
@@ -1301,6 +1307,15 @@ private:
     unsigned msaa_max_samples_ = 1u;  // create_layouts: the most the scene target's formats render and sample
     VkPipeline depth_resolve_pipeline_ = VK_NULL_HANDLE;
     VkPipeline blit_pipeline_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout stereo_set_layout_ = VK_NULL_HANDLE;
+    VkPipelineLayout stereo_layout_ = VK_NULL_HANDLE;
+    VkPipeline stereo_pipeline_ = VK_NULL_HANDLE;
+    stereo::Settings stereo_{};
+    const DisplayTexture* stereo_left_ = nullptr;
+    [[nodiscard]] bool stereo_present_wanted(bool black) const noexcept;
+    void record_stereo_present(VkCommandBuffer commands, const DisplayTexture& right,
+                               const galaxy::ContentViewport& content, int window_width, int window_height,
+                               float content_aspect);
     VkPipeline screenshot_blit_pipeline_ = VK_NULL_HANDLE;  // the same into rgba8_pass_: made by the first screenshot with post_process = 0
     gpu::TextureRef xr_image_;  // svc.xr: the eye's picture in RGBA8 on its way to the runtime's image
     // The platform overlay over the picture (render/touch_overlay.h, G10.12): its pipeline (PresentVs, OverlayPs, blended), the

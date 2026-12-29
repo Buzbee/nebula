@@ -1090,6 +1090,10 @@ void pages() {
         starts.push_back(settle(base));
         base.config.render.display_mode = render::kDisplayBorderless;
         starts.push_back(settle(base));
+        base.config.render.stereo_mode = static_cast<unsigned>(render::stereo::Mode::Anaglyph);
+        starts.push_back(settle(base));
+        base.config.render.stereo_auto_convergence = true;
+        starts.push_back(settle(base));
         const Display host;
         std::set<std::string> reached;
         page_rows("DISPLAY", starts, [&host](SettingsValues& v) {

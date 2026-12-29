@@ -30,6 +30,7 @@
 #include <process.h>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace {
 
@@ -536,6 +537,41 @@ bool presets_and_custom() {
 int main() {
     bool passed = old_files();
     passed &= presets_and_custom();
+
+    {
+        using namespace galaxy::render;
+        const ConfigFile file = read_config_text(
+            "stereo_mode=8\nstereo_separation=150\nstereo_convergence=35\nstereo_hud_depth=65\n"
+            "stereo_gamma=125\nstereo_contrast=70\nstereo_black_floor=12\nstereo_swap_eyes=1\n"
+            "stereo_auto_convergence=1\nstereo_comfort=35\n",
+            {});
+        const RenderConfig& cfg = file.render;
+        passed &= expect(cfg.stereo_mode == static_cast<unsigned>(stereo::Mode::Anaglyph) &&
+                             cfg.stereo_separation == 100u && cfg.stereo_convergence == 35u &&
+                             cfg.stereo_hud_depth == -35 && cfg.stereo_gamma == 125u &&
+                             cfg.stereo_contrast == 70u && cfg.stereo_black_floor == 12u &&
+                             cfg.stereo_swap_eyes && cfg.stereo_auto_convergence && cfg.stereo_comfort == 35u,
+                         "the stereo display settings read and clamp from config.ini");
+        const ConfigFile round_trip = read_config_text(config_text(file), {});
+        passed &= expect(round_trip.render.stereo_mode == cfg.stereo_mode &&
+                             round_trip.render.stereo_separation == cfg.stereo_separation &&
+                             round_trip.render.stereo_convergence == cfg.stereo_convergence &&
+                             round_trip.render.stereo_hud_depth == cfg.stereo_hud_depth &&
+                             round_trip.render.stereo_gamma == cfg.stereo_gamma &&
+                             round_trip.render.stereo_contrast == cfg.stereo_contrast &&
+                             round_trip.render.stereo_black_floor == cfg.stereo_black_floor &&
+                             round_trip.render.stereo_swap_eyes == cfg.stereo_swap_eyes &&
+                             round_trip.render.stereo_auto_convergence == cfg.stereo_auto_convergence &&
+                             round_trip.render.stereo_comfort == cfg.stereo_comfort,
+                         "the stereo display settings survive saving and loading");
+        for (const auto& [stored, depth] : {std::pair{"0", -100}, std::pair{"100", 0}, std::pair{"200", 100}}) {
+            const ConfigFile boundary = read_config_text(std::string("stereo_hud_depth=") + stored + "\n", {});
+            passed &= expect(boundary.render.stereo_hud_depth == depth &&
+                                 config_text(boundary).find(std::string("stereo_hud_depth=") + stored + "\n") !=
+                                     std::string::npos,
+                             "the stereo HUD depth preserves its signed endpoints in config.ini");
+        }
+    }
 
     {
         // GH/45: frame generation chosen holds presents to 60 only while frames are generated; while the game does not

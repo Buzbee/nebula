@@ -223,6 +223,9 @@ cbuffer C : register(b0) {
     float gamma_inv;
     float contrast;
     float black_floor;
+#ifdef STEREO_PUSH_TRANSFORM
+    uint transform;
+#endif
 };
 Texture2D left_eye : register(t0);
 Texture2D right_eye : register(t1);

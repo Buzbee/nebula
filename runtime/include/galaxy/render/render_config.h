@@ -41,9 +41,8 @@ inline constexpr float kUnlimitedFrameRate = std::numeric_limits<float>::infinit
 // The bloom settings' top (percent of the game's and the camera's own strength).
 inline constexpr unsigned kMaxBloom = 200;
 
-// Stereoscopic 3D is drawn by the Direct3D 12 and 11 renderers (the others ignore its settings, and their menus do not
-// offer it).
-#if defined(NEBULA_GPU_VULKAN) || defined(NEBULA_GPU_METAL)
+// Stereoscopic 3D is drawn by the Direct3D 12 and 11 and Vulkan renderers; Metal ignores its settings.
+#if defined(__APPLE__)
 inline constexpr bool kStereoBackend = false;
 #define NEBULA_STEREO_BACKEND 0
 #else
@@ -986,7 +985,7 @@ inline void derive_engine_fields(RenderConfig& cfg, unsigned auto_upscaler) noex
     s.gamma = static_cast<float>(std::clamp(cfg.stereo_gamma, 100u, 200u)) / 100.0f;
     s.ghost_contrast = static_cast<float>(std::clamp(cfg.stereo_contrast, 50u, 100u)) / 100.0f;
     s.black_floor = static_cast<float>(std::min(cfg.stereo_black_floor, 20u)) / 100.0f;
-    s.auto_convergence = false;  // no setting turns it on: a saved config.ini's stereo_auto_convergence is not used
+    s.auto_convergence = cfg.stereo_auto_convergence;
     s.comfort_target = static_cast<float>(std::min(cfg.stereo_comfort, 100u)) / 100.0f;
     return stereo::sanitize(s);
 }

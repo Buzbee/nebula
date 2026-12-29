@@ -51,6 +51,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -782,6 +783,23 @@ bool RendererVk::create_layouts() {
     }
     const VkPushConstantRange push{kPushStages, 0, kPushConstantBytes};
     {
+        const VkDescriptorSetLayoutBinding bindings[] = {
+            {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+            {1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+            {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, &linear_clamp_},
+        };
+        VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        info.bindingCount = 3;
+        info.pBindings = bindings;
+        vk::check(vkCreateDescriptorSetLayout(device, &info, nullptr, &stereo_set_layout_), "stereo set layout");
+        VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        layout.setLayoutCount = 1;
+        layout.pSetLayouts = &stereo_set_layout_;
+        layout.pushConstantRangeCount = 1;
+        layout.pPushConstantRanges = &push;
+        vk::check(vkCreatePipelineLayout(device, &layout, nullptr, &stereo_layout_), "stereo pipeline layout");
+    }
+    {
         VkPipelineLayoutCreateInfo info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         info.setLayoutCount = 1;
         info.pSetLayouts = &utility_set_layout_;
@@ -1487,6 +1505,10 @@ bool RendererVk::create_swapchain() {
             // The format changed (HDR10 on or off; the device is idle): the chain's last passes and the plain blit are made again
             // for the new pass.
             post_.set_present_pass(present_pass_);
+            if (stereo_pipeline_ != VK_NULL_HANDLE) {
+                vkDestroyPipeline(device, stereo_pipeline_, nullptr);
+                stereo_pipeline_ = VK_NULL_HANDLE;
+            }
             if (blit_pipeline_ != VK_NULL_HANDLE) {
                 vkDestroyPipeline(device, blit_pipeline_, nullptr);
                 blit_pipeline_ = create_utility_pipeline(present_pass_, utility_layout_, vk::UtilitySpirv::PresentVs,
@@ -2024,7 +2046,8 @@ void RendererVk::shutdown() {
         pictures_.clear();
         for (VkPipeline* pipeline : {&conversion_pipeline_, &display_filter_pipeline_,
                                      &conversion_pipeline_wide_, &display_filter_pipeline_wide_,
-             &depth_resolve_pipeline_, &blit_pipeline_, &screenshot_blit_pipeline_, &overlay_pipeline_, &depth_copy_pipeline_}) {
+                                     &depth_resolve_pipeline_, &blit_pipeline_, &screenshot_blit_pipeline_, &stereo_pipeline_,
+                                     &overlay_pipeline_, &depth_copy_pipeline_}) {
             if (*pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, *pipeline, nullptr);
             *pipeline = VK_NULL_HANDLE;
         }
@@ -2158,16 +2181,16 @@ void RendererVk::shutdown() {
         present_pass_ = hudless_pass_ = color_pass_ = color_pass_wide_ = rgba8_pass_ = depth_copy_pass_ = depth_alone_pass_ = draw_layout_.target_pass =
             draw_layout_.target_pass_clear =
             draw_layout_.scene_pass = draw_layout_.scene_pass_clear = VK_NULL_HANDLE;
-        for (VkPipelineLayout layout : {utility_layout_, layer2d_layout_}) {
+        for (VkPipelineLayout layout : {utility_layout_, layer2d_layout_, stereo_layout_}) {
             if (layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, layout, nullptr);
         }
-        utility_layout_ = layer2d_layout_ = VK_NULL_HANDLE;
+        utility_layout_ = layer2d_layout_ = stereo_layout_ = VK_NULL_HANDLE;
         for (VkDescriptorSetLayout layout : {draw_layout_.sets[0], draw_layout_.sets[1], draw_layout_.sets[2],
-                                             utility_set_layout_, layer2d_set_layout_}) {
+                                             utility_set_layout_, layer2d_set_layout_, stereo_set_layout_}) {
             if (layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, layout, nullptr);
         }
         draw_layout_.sets.fill(VK_NULL_HANDLE);
-        utility_set_layout_ = layer2d_set_layout_ = VK_NULL_HANDLE;
+        utility_set_layout_ = layer2d_set_layout_ = stereo_set_layout_ = VK_NULL_HANDLE;
         if (linear_clamp_ != VK_NULL_HANDLE) vkDestroySampler(device, linear_clamp_, nullptr);
         linear_clamp_ = VK_NULL_HANDLE;
         context.collect();
@@ -4260,6 +4283,67 @@ void RendererVk::draw_touch_overlay(VkCommandBuffer commands, int bb_w, int bb_h
 }
 #endif
 
+bool RendererVk::stereo_present_wanted(bool black) const noexcept {
+    return !black && stereo::active(stereo_) && stereo_left_ != nullptr && stereo_left_->texture &&
+           stereo_set_layout_ != VK_NULL_HANDLE && stereo_layout_ != VK_NULL_HANDLE && !swapchain_.hdr &&
+           !swapchain_.ten_bit && swapchain_.transform == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR &&
+           !frame_generation_running() && !swapchain_fsr_;
+}
+
+void RendererVk::record_stereo_present(VkCommandBuffer commands, const DisplayTexture& right,
+                                       const galaxy::ContentViewport& content, int window_width, int window_height,
+                                       float content_aspect) {
+    const DisplayTexture* eyes[2] = {stereo_left_, &right};
+    if (stereo_.swap_eyes) {
+        std::swap(eyes[0], eyes[1]);
+    }
+    const VkDescriptorSet set = allocate_frame_set(stereo_set_layout_);
+    const VkDescriptorImageInfo images[2] = {
+        {VK_NULL_HANDLE, eyes[0]->texture->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+        {VK_NULL_HANDLE, eyes[1]->texture->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+    };
+    VkWriteDescriptorSet writes[2]{};
+    for (std::uint32_t i = 0; i < 2u; ++i) {
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = set;
+        writes[i].dstBinding = i;
+        writes[i].descriptorCount = 1;
+        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        writes[i].pImageInfo = &images[i];
+    }
+    vkUpdateDescriptorSets(vk::Context::get().device(), 2, writes, 0, nullptr);
+    vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, stereo_pipeline_);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, stereo_layout_, 0, 1, &set, 0, nullptr);
+    const std::uint32_t gamma_inv = std::bit_cast<std::uint32_t>(1.0f / std::clamp(stereo_.gamma, 1.0f, 2.0f));
+    const std::uint32_t contrast = std::bit_cast<std::uint32_t>(std::clamp(stereo_.ghost_contrast, 0.5f, 1.0f));
+    const std::uint32_t floor = std::bit_cast<std::uint32_t>(std::clamp(stereo_.black_floor, 0.0f, 0.2f));
+    const auto draw = [&](std::uint32_t mode, const galaxy::ContentViewport& area) {
+        const std::uint32_t constants[7] = {static_cast<std::uint32_t>(VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR), mode,
+                                            static_cast<std::uint32_t>(area.left), static_cast<std::uint32_t>(area.top), gamma_inv,
+                                            contrast, floor};
+        vkCmdPushConstants(commands, stereo_layout_, kPushStages, 0, sizeof(constants), constants);
+        const VkViewport viewport{static_cast<float>(area.left), static_cast<float>(area.top) + static_cast<float>(area.height),
+                                  static_cast<float>(area.width), -static_cast<float>(area.height), 0.0f, 1.0f};
+        const VkRect2D scissor{{area.left, area.top}, {static_cast<std::uint32_t>(area.width),
+                                                       static_cast<std::uint32_t>(area.height)}};
+        vkCmdSetViewport(commands, 0, 1, &viewport);
+        vkCmdSetScissor(commands, 0, 1, &scissor);
+        vkCmdDraw(commands, 3, 1, 0, 0);
+    };
+    if (stereo_.mode == stereo::Mode::SideBySideFull) {
+        for (int eye = 0; eye < 2; ++eye) {
+            galaxy::ContentViewport half = galaxy::fit_content_viewport(window_width / 2, window_height, content_aspect);
+            if (half.width <= 0 || half.height <= 0) {
+                half = galaxy::ContentViewport{0, 0, window_width / 2, window_height};
+            }
+            half.left += eye * (window_width / 2);
+            draw(eye == 0 ? 9u : 10u, half);
+        }
+    } else {
+        draw(static_cast<std::uint32_t>(stereo_.mode), content);
+    }
+}
+
 bool RendererVk::present(const DisplayTexture* source, bool capture_backbuffer, bool black) {
     end_layer_2d();  // a frame that took no picture after its 2D layer
     const GpuPassScope pass{*this, GpuPass::Present};
@@ -4342,6 +4426,28 @@ bool RendererVk::present(const DisplayTexture* source, bool capture_backbuffer, 
                       gpu::Contents::Keep, 1u);
         display_picture.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     }
+    bool stereo_shown = stereo_present_wanted(present_black_);
+    if (stereo_shown && stereo_pipeline_ == VK_NULL_HANDLE) {
+        stereo_pipeline_ = create_utility_pipeline(
+            present_pass_, stereo_layout_, vk::UtilitySpirv::PresentVs, vk::UtilitySpirv::StereoComposePs,
+            VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+            false, false, false);
+        stereo_shown = stereo_pipeline_ != VK_NULL_HANDLE;
+    }
+    if (stereo_shown) {
+        vk::Texture& left_picture = *stereo_left_->texture;
+        if (left_picture.layout == VK_IMAGE_LAYOUT_UNDEFINED) {
+            image_barrier(commands, left_picture.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+                          VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, 1u);
+            const VkClearColorValue black{};
+            const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            vkCmdClearColorImage(commands, left_picture.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+            image_barrier(commands, left_picture.image, VK_IMAGE_ASPECT_COLOR_BIT, gpu::Use::CopyDest, gpu::Use::PixelRead,
+                          gpu::Contents::Keep, 1u);
+            left_picture.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        }
+    }
     vk::Texture* shown = &display_picture;
     if (capture_backbuffer && !present_black_) {
         // A test snapshot also keeps the picture itself, before the post chain scales it.
@@ -4370,7 +4476,7 @@ bool RendererVk::present(const DisplayTexture* source, bool capture_backbuffer, 
     // pixel the blit of an upright copy would show there.
     const auto allocate = [this](VkDescriptorSetLayout layout) { return allocate_frame_set(layout); };
     vk::PostProcessorVk::PresentStep step{};
-    if (post_.ready() && !present_black_) {
+    if (post_.ready() && !present_black_ && !stereo_shown) {
         step = post_.prepare_present(commands, *shown, shown->width, shown->height,
                                      static_cast<std::uint32_t>(content.width), static_cast<std::uint32_t>(content.height),
                                      true, allocate);
@@ -4398,7 +4504,9 @@ bool RendererVk::present(const DisplayTexture* source, bool capture_backbuffer, 
     // the post chain's last pass, or the blit of the display picture.
     const VkRect2D scissor =
         turned_rect(swapchain_.transform, bb_w, bb_h, content.left, content.top, content.width, content.height);
-    if (step.pipeline != VK_NULL_HANDLE) {
+    if (stereo_shown) {
+        record_stereo_present(commands, *source, content, bb_w, bb_h, static_cast<float>(content_aspect));
+    } else if (step.pipeline != VK_NULL_HANDLE) {
         PostOutput shown = swapchain_.hdr ? hdr_output_ : PostOutput{};
         shown.ten_bit = swapchain_.ten_bit;
         post_.finish_present(commands, step, scissor, allocate, shown, quarter_turns(swapchain_.transform));

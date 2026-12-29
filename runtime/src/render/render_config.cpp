@@ -203,6 +203,21 @@ static constexpr auto Aspects() noexcept {
                          "4:3", "3:2", "16:10", "16:9", "21:9", "32:9", "48:9");
 }
 
+static bool read_stereo_hud_depth(std::string_view text, int& out) {
+    unsigned value = 0u;
+    if (!settings::detail::read_whole(text, value)) return false;
+    out = static_cast<int>(std::min(value, 200u)) - 100;
+    return true;
+}
+static std::string write_stereo_hud_depth(const int& value) {
+    return std::to_string(std::clamp(value, -100, 100) + 100);
+}
+static void clamp_stereo_hud_depth(int& value) { value = std::clamp(value, -100, 100); }
+static constexpr auto StereoHudDepth() noexcept {
+    return Own<int>("int", "0..200 (offset by 100)", read_stereo_hud_depth, write_stereo_hud_depth, clamp_stereo_hud_depth,
+                    "0", "100", "200");
+}
+
 // A renderer a start can choose; anything else (Metal, a misspelling) is the automatic choice.
 static bool read_renderer(std::string_view text, unsigned& out) {
     const std::optional<RendererKind> kind = renderer_from_key(text);

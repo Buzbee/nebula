@@ -1330,7 +1330,7 @@ bool native_settings_remote_input(const galaxy::input::PlayerInput& input) {
     if (b.plus) word |= sp::kShoulderRight;
     if (b.home) word |= sp::kHome;
     std::uint16_t game_word = word;
-    (void)route_native_settings_pad(game_word, input.stick_x, input.stick_y);
+    (void)route_native_settings_pad(game_word, input.stick_x, input.stick_y, 0.0f);
     return true;  // a menu shows: the game's remote is at rest
 }
 
