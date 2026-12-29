@@ -98,8 +98,10 @@ inline constexpr float kMaxEyeOffset = 40.0f;
 
 [[nodiscard]] inline float convergence_distance(const Settings& s) noexcept {
     const float chosen = kNearestConvergence + clamp01(s.convergence) * (kFarthestConvergence - kNearestConvergence);
-    // Auto convergence only ever brings the screen's plane in, never past the convergence the player chose.
-    return s.auto_convergence && s.auto_distance > 0.0f ? std::min(chosen, s.auto_distance) : chosen;
+    // Auto convergence may bring the plane in, but not inside the supported range or past the convergence the player chose.
+    return s.auto_convergence && s.auto_distance > 0.0f
+               ? std::min(chosen, std::clamp(s.auto_distance, kNearestConvergence, kFarthestConvergence))
+               : chosen;
 }
 
 // The shift in NDC of the nearest thing in front of the screen that auto convergence allows: the comfort target's share of
@@ -108,7 +110,8 @@ inline constexpr float kMaxPopOutNdc = 0.03f;
 
 // The convergence distance that keeps a thing `nearest_w` away (in the view's w) within the comfort target's pop out for
 // this separation, for a projection of x scale `p00`: its shift 1/w - 1/D times p00 times the eye's offset is
-// comfort * kMaxPopOutNdc, solved for D. 0 where nothing is known or the eyes do not move.
+// comfort * kMaxPopOutNdc, solved for D. The result stays in the supported convergence range; 0 where nothing is known or
+// the eyes do not move.
 [[nodiscard]] inline float auto_distance_for(const Settings& s, float p00, float nearest_w) noexcept {
     const float half = 0.5f * s.separation * 2.0f * kMaxEyeOffset * 0.5f;
     if (!(nearest_w > 1.0f) || !(p00 > 0.0f) || !(half > 0.0f) || !std::isfinite(nearest_w)) {
@@ -116,7 +119,8 @@ inline constexpr float kMaxPopOutNdc = 0.03f;
     }
     const float allowed = clamp01(s.comfort_target) * kMaxPopOutNdc / (p00 * half);  // 1/w - 1/D at most
     const float inverse = 1.0f / nearest_w - allowed;
-    return inverse > 1.0f / kFarthestConvergence ? 1.0f / inverse : kFarthestConvergence;
+    const float distance = inverse > 1.0f / kFarthestConvergence ? 1.0f / inverse : kFarthestConvergence;
+    return std::clamp(distance, kNearestConvergence, kFarthestConvergence);
 }
 
 // Move toward a nearer bound promptly without abrupt whole-scene disparity shifts; move the plane back out slowly.

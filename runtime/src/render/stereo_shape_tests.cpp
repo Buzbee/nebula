@@ -59,6 +59,10 @@ int main() {
     a.comfort_target = 0.5f;
     const float d = st::auto_distance_for(a, 1.2f, 300.0f);
     check(d > 0.0f && d < chosen, "a near thing brings the plane in");
+    check(st::auto_distance_for(a, 1.2f, 5.0f) == st::kNearestConvergence,
+          "an extremely near bound cannot pull the plane inside its supported range");
+    a.auto_distance = 5.0f;
+    check(st::convergence_distance(a) == st::kNearestConvergence, "the applied auto plane stays in its supported range");
     a.auto_distance = d;
     const st::EyeView ev = st::eye_view(a, 0, 1.2f);
     const float pop = 1.2f * ev.translate_x / 300.0f + ev.screen_shift;
