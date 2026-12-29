@@ -2963,11 +2963,27 @@ void RenderCore::render_frame_on_thread(FrameChunk& chunk) {
                         stereo::Settings next_settings = render_stereo_;
                         next_settings.auto_distance = stereo_auto_distance_;
                         const float next_plane = stereo::convergence_distance(next_settings);
-                        std::fprintf(stderr,
-                                     "[stereo-convergence] frame=%llu nearest_w=%.3f p00=%.4f target=%.3f held=%.3f "
-                                     "used_plane=%.3f next=%.3f next_plane=%.3f separation=%.3f comfort=%.3f\n",
-                                     static_cast<unsigned long long>(frame_index_), nearest, p00, target, held, used_plane,
-                                     stereo_auto_distance_, next_plane, render_stereo_.separation, render_stereo_.comfort_target);
+                        const std::filesystem::path folder = galaxy::nebula_diagnostics_directory();
+                        if (!folder.empty()) {
+                            std::ofstream file(folder / ("stereo-convergence-" +
+                                                         std::to_string(galaxy::current_process_id()) + ".txt"),
+                                               std::ios::app);
+                            if (file) {
+                                file << "[stereo-convergence] frame=" << frame_index_ << " nearest_w=" << nearest << " p00=" << p00
+                                     << " target=" << target << " held=" << held << " used_plane=" << used_plane
+                                     << " next=" << stereo_auto_distance_ << " next_plane=" << next_plane
+                                     << " separation=" << render_stereo_.separation << " comfort=" << render_stereo_.comfort_target
+                                     << '\n';
+                                file.flush();
+                                if (!file) {
+                                    std::fprintf(stderr, "[stereo-convergence] could not write diagnostic log\n");
+                                }
+                            } else {
+                                std::fprintf(stderr, "[stereo-convergence] could not open diagnostic log\n");
+                            }
+                        } else {
+                            std::fprintf(stderr, "[stereo-convergence] diagnostics directory is unavailable\n");
+                        }
                     }
                     const DisplayTexture* left = display_pictures_.latest();
                     if (left != nullptr) {

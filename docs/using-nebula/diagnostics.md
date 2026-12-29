@@ -49,7 +49,7 @@ Recorded files are written to the `diagnostics` directory inside Nebula's data d
 | `resolution-steps` | Test flag: enables dynamic resolution and steps through every resolution tier from full size to minimum upscaler scale and back (120 frames per step), logging each transition. |
 | `scene-loads` | Logs scene transition phases, inputs, and placed objects. Any phase taking 1 ms or more includes disk page-read counts (Linux/Android), model/image registration time, and loaded file names. |
 | `scene-pixels-off` | Profiling flag: clips 3D scene draws to a single pixel so remaining GPU time isolates vertex and draw-call overhead (output image is intentionally corrupted). |
-| `stereo-convergence` | Logs the nearest measured scene depth and auto-convergence's held, target, and next distances every 30 frames. |
+| `stereo-convergence` | Writes the nearest measured scene depth and auto-convergence's held, target, and next distances every 30 frames to `diagnostics/stereo-convergence-PROCESS-ID.txt`. |
 | `first-start` | Test flag: simulates first-launch GPU calibration even when a settings file exists, timing the first 3D scene at two internal resolutions and logging `[settings] first start`. |
 | `tight-whole` | Test flag: evaluates frame tightness against total queue completion time (pre-G10.14 behavior) rather than remaining GPU budget, for dynamic resolution A/B tests. |
 | `frame-pass-split` | Vulkan profiling flag: ends and reopens the post-frame render pass after blitting the previous frame back into the scene target so `gpu-passes` times the blit separately from bloom, effects, and 2D UI (adds one image store/load). |
