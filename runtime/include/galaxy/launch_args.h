@@ -157,6 +157,8 @@ enum Diagnostic : std::uint64_t {
     // stands in where its view group says far, as on the console, whatever the far scenery governor allows
     // (NEBULA_OPTION_DISTANCE_MODELS, nebula_view_policy.h)
     kDiagnoseDistanceModels = std::uint64_t{1} << 59u,
+    // stereo-convergence: the measured near depth and auto-convergence distances, sampled every 30 frames
+    kDiagnoseStereoConvergence = std::uint64_t{1} << 60u,
 };
 // The ray tracer's developer runs (none a setting), --diagnostics names like the others but in their own word
 // (LaunchArgs::rt_diagnostics): the Diagnostic word has no eight bits left for them.
@@ -318,6 +320,7 @@ inline constexpr DiagnosticName kDiagnosticNames[] = {
     {"present-records", kDiagnosePresentRecords},
     {"timing-every", kDiagnoseTimingEvery},
     {"scene-pixels-off", kDiagnoseScenePixelsOff},
+    {"stereo-convergence", kDiagnoseStereoConvergence},
     {"first-start", kDiagnoseFirstStart},
     {"tight-whole", kDiagnoseTightWhole},
     {"frame-pass-split", kDiagnoseFramePassSplit},

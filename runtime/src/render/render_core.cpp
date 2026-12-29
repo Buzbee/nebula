@@ -2947,11 +2947,27 @@ void RenderCore::render_frame_on_thread(FrameChunk& chunk) {
                 render_stereo_eye_ = eye;
                 walk_list(entry.data, entry.before != nullptr ? &entry.before->data : nullptr, time);
                 if (eye == 0) {
+                    const float held = stereo_auto_distance_;
+                    const float used_plane = stereo::convergence_distance(render_stereo_);
+                    float target = 0.0f;
                     if (render_stereo_.auto_convergence && std::isfinite(stereo_nearest_w_)) {
-                        const float target = stereo::auto_distance_for(render_stereo_, stereo_nearest_p00_, stereo_nearest_w_);
+                        target = stereo::auto_distance_for(render_stereo_, stereo_nearest_p00_, stereo_nearest_w_);
                         if (target > 0.0f) {
                             stereo_auto_distance_ = stereo::ease_auto_distance(stereo_auto_distance_, target);
                         }
+                    }
+                    if (render_stereo_.auto_convergence && galaxy::diagnosing(galaxy::kDiagnoseStereoConvergence) &&
+                        frame_index_ % 30u == 0u) {
+                        const float nearest = std::isfinite(stereo_nearest_w_) ? stereo_nearest_w_ : -1.0f;
+                        const float p00 = nearest > 0.0f ? stereo_nearest_p00_ : -1.0f;
+                        stereo::Settings next_settings = render_stereo_;
+                        next_settings.auto_distance = stereo_auto_distance_;
+                        const float next_plane = stereo::convergence_distance(next_settings);
+                        std::fprintf(stderr,
+                                     "[stereo-convergence] frame=%llu nearest_w=%.3f p00=%.4f target=%.3f held=%.3f "
+                                     "used_plane=%.3f next=%.3f next_plane=%.3f separation=%.3f comfort=%.3f\n",
+                                     static_cast<unsigned long long>(frame_index_), nearest, p00, target, held, used_plane,
+                                     stereo_auto_distance_, next_plane, render_stereo_.separation, render_stereo_.comfort_target);
                     }
                     const DisplayTexture* left = display_pictures_.latest();
                     if (left != nullptr) {

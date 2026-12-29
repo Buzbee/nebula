@@ -82,6 +82,7 @@ int main() {
     ok &= expect(parses("store-check", kDiagnoseStoreCheck), "the unstored depth's check has its name");
     ok &= expect(parses("record-all", kDiagnoseRecordAll), "the recorded path's check has its name");
     ok &= expect(parses("walk-every-picture", kDiagnoseWalkEveryPicture), "the replay's before measure has its name");
+    ok &= expect(parses("stereo-convergence", kDiagnoseStereoConvergence), "stereo convergence has a diagnostic name");
     ok &= expect(parses("replay-check", kDiagnoseReplayCheck), "the replay's check has its name");
     ok &= expect(parses_rt("rt-reference", kRtDiagnoseReference), "the tracer's reference has its name");
     ok &= expect(parses_rt("rt-paths", kRtDiagnosePaths), "the path-traced reference has its name");
@@ -130,10 +131,10 @@ int main() {
     ok &= expect(parses("vk10-min", kDiagnoseVulkan10Min) && (LaunchArgs{}.diagnostics & kDiagnoseVulkan10Min) == 0u,
                  "the Vulkan 1.0 path's test has its name and is off by default");
     // Bits 38-41 are G10.14's (its first-start probe and pass split), written on its own branch; once both have landed the
-    // line is every == (kDiagnoseDistanceModels << 1u) - 1u.
+    // line is every == (kDiagnoseStereoConvergence << 1u) - 1u.
     ok &= expect(parses("texture-refuse", kDiagnoseTextureRefuse) && (LaunchArgs{}.diagnostics & kDiagnoseTextureRefuse) == 0u,
                  "the out-of-memory degrade's planted refusal has its name and is off by default");
-    ok &= expect((every | (std::uint64_t{15} << 38u)) == (kDiagnoseDistanceModels << 1u) - 1u, "every diagnostic has a name");
+    ok &= expect((every | (std::uint64_t{15} << 38u)) == (kDiagnoseStereoConvergence << 1u) - 1u, "every diagnostic has a name");
     ok &= expect(parses("overlay-probe", kDiagnoseOverlayProbe) && (LaunchArgs{}.diagnostics & kDiagnoseOverlayProbe) == 0u,
                  "the touch controls' probe has its name and is off by default");
     // G10.12's A/B of what the game asks of SurfaceFlinger (Android): its three names, none on by default.
