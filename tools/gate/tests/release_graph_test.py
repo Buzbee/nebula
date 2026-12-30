@@ -26,6 +26,9 @@ TREE = pathlib.Path(__file__).resolve().parents[3]
 WORKFLOW = (TREE / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
 ACTIONS = {p.parent.name: p.read_text(encoding="utf-8").replace("\r\n", "\n") for p in (TREE / ".github" / "actions").glob("*/action.yml")}
 failures = []
+# The Mac jobs are switched off with this line (GitHub's Mac runners never pick them up). The graph is judged without it, as
+# the workflow is once the line is taken out again.
+MAC_OFF = "    if: ${{ 'mac' == 'off' }}\n"
 
 
 def check(ok, what):
@@ -110,6 +113,7 @@ DRY = {"release": {"publish": "false", "mods": "ON", "tag": ""}, "denoiser-plan"
 def graph_faults(workflow):
     bad = []
     try:
+        workflow = workflow.replace(MAC_OFF, "")
         jobs = jobs_of(workflow)
         for package, (checks, allowed) in PACKAGES.items():
             more = before(jobs, package) - allowed
