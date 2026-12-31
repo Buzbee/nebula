@@ -726,11 +726,9 @@ jobs:
 
   # The two halves of the Mac app at the same time, and each half's game modules and program too, as release.yml builds them.
   macos-part:
-    # Off: GitHub's Mac runners never pick this up. Remove the line to build for macOS again.
-    if: ${{ 'mac' == 'off' }}
     name: Mac (${{ matrix.processor }}, ${{ matrix.build }})
     needs: rt-spirv
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 300
     strategy:
       fail-fast: false
@@ -869,11 +867,9 @@ jobs:
           if-no-files-found: error
 
   macos:
-    # Off: GitHub's Mac runners never pick this up. Remove the line to build for macOS again.
-    if: ${{ 'mac' == 'off' }}
     name: Mac
     needs: [rt-spirv, macos-part]
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
