@@ -46,6 +46,12 @@ def not_whole(jobs, wanted):
     return out
 
 
+def switched_off(name, workflow=JOBS.parents[2] / ".github" / "workflows" / "check.yml"):
+    """Whether `name` is a Mac job while check.yml has the Mac jobs switched off (GitHub's Mac runners never pick them up)."""
+    mac = name == "Mac" or name.startswith("Mac (")
+    return mac and "    if: ${{ 'mac' == 'off' }}" in pathlib.Path(workflow).read_text(encoding="utf-8").splitlines()
+
+
 def judge(repo, commit, ask=gh):
     """None when `commit` may be released, else why not. `ask(*args)` runs gh and returns its output."""
     try:
@@ -75,7 +81,7 @@ def judge(repo, commit, ask=gh):
             return "the newest Check run of %s did not pass (%s: %s)" % (commit[:9], name, state)
         try:
             jobs = json.loads(ask("api", "repos/%s/actions/runs/%s/jobs?filter=latest&per_page=100" % (repo, run.get("id"))))["jobs"]
-            open_jobs = not_whole(jobs, jobs_wanted())
+            open_jobs = not_whole(jobs, {n: k for n, k in jobs_wanted().items() if not switched_off(n)})
         except (RuntimeError, KeyError, ValueError, OSError) as e:
             return "the jobs of the Check run of %s could not be read: %s" % (commit[:9], e)
         if not open_jobs:

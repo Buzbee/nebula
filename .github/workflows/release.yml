@@ -1047,9 +1047,11 @@ jobs:
 
   # The Mac app's two halves, each on a Mac of its own, and each half's game modules and program too: four Macs at once, of GitHub's five.
   macos-part:
+    # Off: GitHub's Mac runners never pick this up. Remove the line to build for macOS again.
+    if: ${{ 'mac' == 'off' }}
     name: Mac app (${{ matrix.processor }}, ${{ matrix.build }})
     needs: [release, rt-spirv]
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 300
     strategy:
       fail-fast: false
@@ -1180,9 +1182,11 @@ jobs:
 
   # Both halves in one app, as players get it, and everything the finished app is held to.
   macos:
+    # Off: GitHub's Mac runners never pick this up. Remove the line to build for macOS again.
+    if: ${{ 'mac' == 'off' }}
     name: Mac app (universal)
     needs: [release, rt-spirv, macos-part]
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 60
     env:
       NEBULA_MODS: ${{ needs.release.outputs.mods }}
@@ -1302,9 +1306,11 @@ jobs:
   # The Mac app's Intel half on an Intel Mac (GitHub's last Intel image): the universal app as packed, started to its first
   # pictures on Metal. The macos job above starts only its Apple silicon half (and the Intel half through Rosetta, told).
   macos-intel:
+    # Off: GitHub's Mac runners never pick this up. Remove the line to build for macOS again.
+    if: ${{ 'mac' == 'off' }}
     name: Mac app on an Intel Mac
     needs: [release, macos]
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -1629,8 +1635,6 @@ jobs:
         include:
           - system: linux64
             runner: ubuntu-24.04
-          - system: macos
-            runner: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -1696,7 +1700,7 @@ jobs:
       - name: This run's archives
         if: needs.denoiser.result == 'success'
         run: |
-          python3 -X utf8 -I tools/nrd_plugin/pack.py rows "$RUNNER_TEMP/built"
+          python3 -X utf8 -I tools/nrd_plugin/pack.py rows "$RUNNER_TEMP/built" || echo "No table rows: the macOS archive is not built."
           python3 -X utf8 -I tools/nrd_plugin/pack.py check "$RUNNER_TEMP/built" ||
             echo "Players get the archives nrd_packages.h names. To hand out these instead, write the table from them (pack.py table) before tagging."
       # In a dry run too: a table that names an archive no release holds is found before the tag.
