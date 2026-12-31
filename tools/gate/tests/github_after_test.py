@@ -766,7 +766,10 @@ class RepairWorkTest(unittest.TestCase):
 
 # ---- E: the workflow ----------------------------------------------------------------------------------------------
 
-WORKFLOW = (TREE / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8")
+# The Mac jobs are switched off with this line (GitHub's Mac runners never pick them up). The jobs are judged without it, as
+# the workflow is once the line is taken out again.
+MAC_OFF = "    if: ${{ 'mac' == 'off' }}\n"
+WORKFLOW = (TREE / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8").replace("\r\n", "\n").replace(MAC_OFF, "")
 
 
 def condition_holds(text, ref, event):

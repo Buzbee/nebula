@@ -61,6 +61,11 @@ def step_script(name):
     return "\n".join(body)
 
 
+# The Mac jobs are switched off with this line (GitHub's Mac runners never pick them up). The jobs are judged without it, as
+# the workflows are once the line is taken out again.
+MAC_OFF = "    if: ${{ 'mac' == 'off' }}\n"
+
+
 def job_text(job):
     """A job's lines: from its name at two spaces to the next job."""
     match = re.search(r"^  %s:\n(.*?)(?=^  [a-z0-9-]+:\n|\Z)" % re.escape(job), WORKFLOW, flags=re.S | re.M)
@@ -70,6 +75,7 @@ def job_text(job):
 def tracer_shader_faults(workflow, mac_job, action, join_job=None):
     """What keeps the Mac app of `workflow` from having the tracer's shaders. join_job: the job that puts the app together from what mac_job
     compiled, where that is not one job."""
+    workflow = workflow.replace(MAC_OFF, "")
     def job(name):
         match = re.search(r"^  %s:\n(.*?)(?=^  [a-z0-9-]+:\n|\Z)" % re.escape(name), workflow, flags=re.S | re.M)
         return match.group(1) if match else ""
@@ -183,7 +189,7 @@ with tempfile.TemporaryDirectory(prefix="release-workflow-") as folder:
     macos = job_text("macos-part")
     check("brew install llvm" not in macos and "uses: ./.github/actions/llvm\n        with:\n          folder: ~/nebula-tools/toolchain/llvm\n" in macos,
           "the Mac job takes the pinned compiler of check.yml, not Homebrew's newest")
-    check("runs-on: macos-26-intel" in job_text("macos-intel"), "the Intel Mac's start check runs on an Intel Mac")
+    check("runs-on: macos-15-intel" in job_text("macos-intel"), "the Intel Mac's start check runs on an Intel Mac")
     # The tracer's shaders in the Mac app, and each link of the way there taken away.
     action = (TREE / ".github" / "actions" / "rt-spirv" / "action.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
     apple = (TREE / ".github" / "workflows" / "apple.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
@@ -191,7 +197,7 @@ with tempfile.TemporaryDirectory(prefix="release-workflow-") as folder:
     for name, workflow, job, join in (("release.yml", WORKFLOW, "macos-part", "macos"), ("check.yml", checked, "macos-part", "macos"), ("apple.yml", apple, "apple", None)):
         check(not tracer_shader_faults(workflow, job, action, join), "%s: %s" % (name, tracer_shader_faults(workflow, job, action, join)))
         for what, taken, given in (
-                ("the job's Windows runner", "runs-on: windows-latest", "runs-on: macos-26"),
+                ("the job's Windows runner", "runs-on: windows-latest", "runs-on: macos-15"),
                 ("the wait for the shaders", ", rt-spirv]" if name == "release.yml" else "needs: rt-spirv\n", "]" if name == "release.yml" else "\n"),
                 ("the artifact", "name: rt-spirv-metal", "name: rt-spirv"),
                 *([("one of the two halves", "processor: [arm64, x86_64]", "processor: [arm64]"), ("the halves kept", "name: mac-part-", "name: part-"),
@@ -556,7 +562,8 @@ def denoiser_faults(workflow):
     for name in DENOISER_JOBS[:2]:
         if "ctest --test-dir" not in jobs[name] or "pack.py zip" not in jobs[name]:
             bad.append("the %s job does not test the plug-in, or does not pack it" % name)
-    if "system: linux64" not in jobs["denoiser"] or "system: macos" not in jobs["denoiser"]:
+    # The macOS plug-in is not built while the Mac runners are off; the release still asks for its archive.
+    if "system: linux64" not in jobs["denoiser"]:
         bad.append("a system is missing")
     if "name: nebula-nrd-win64" not in jobs["denoiser-windows"] or "name: nebula-nrd-${{ matrix.system }}" not in jobs["denoiser"]:
         bad.append("an archive is not kept under its name")
@@ -573,7 +580,7 @@ for what, taken, given in (
         ("an archive added to the release", '          python3 -X utf8 -I tools/nrd_plugin/pack.py check "$RUNNER_TEMP/asked"\n',
          '          gh release upload "$TAG" "$RUNNER_TEMP"/built/*\n'),
         ("a plug-in that is not tested", '          ctest --test-dir "$RUNNER_TEMP/nrd" --output-on-failure\n', ""),
-        ("no plug-in for the Mac", "          - system: macos\n", "          - system: other\n"),
+        ("no plug-in for Linux", "          - system: linux64\n", "          - system: other\n"),
         ("an archive under another name", "          name: nebula-nrd-win64\n", "          name: plugin\n"),
         ("a release whose archives nobody looks at", "      - name: The release's archives\n", "      - name: The release's archives\n        if: needs.release.outputs.publish == 'true'\n")):
     planted = WORKFLOW.replace(taken, given, 1)
