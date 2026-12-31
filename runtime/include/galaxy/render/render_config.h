@@ -41,15 +41,6 @@ inline constexpr float kUnlimitedFrameRate = std::numeric_limits<float>::infinit
 // The bloom settings' top (percent of the game's and the camera's own strength).
 inline constexpr unsigned kMaxBloom = 200;
 
-// Stereoscopic 3D is drawn by the Direct3D 12 and 11 and Vulkan renderers; Metal ignores its settings.
-#if defined(__APPLE__)
-inline constexpr bool kStereoBackend = false;
-#define NEBULA_STEREO_BACKEND 0
-#else
-inline constexpr bool kStereoBackend = true;
-#define NEBULA_STEREO_BACKEND 1
-#endif
-
 // How the picture is made: the console's own material programs; the native lighting; the native lighting traced.
 enum class Look : std::uint8_t { Original, Enhanced, RayTraced };
 inline constexpr const char* kLookNames[] = {"original", "enhanced", "ray_traced"};

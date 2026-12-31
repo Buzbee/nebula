@@ -107,7 +107,7 @@ std::vector<SettingsRow> display_page(const RenderConfig& render, const DisplayP
                         },
                         "AUTO MATCHES THE WINDOW. WIDER SHOWS MORE OF THE WORLD"});
     }
-    if (kStereoBackend) {
+    {
         // Stereoscopic 3D: the scene drawn twice, once for each eye (stereo_shape.h).
         static constexpr const char* kModes[] = {"OFF", "SIDE BY SIDE", "SIDE BY SIDE FULL", "TOP AND BOTTOM", "CROSS-EYED", "ROW INTERLACED", "COLUMN INTERLACED", "CHECKERBOARD", "ANAGLYPH"};
         static constexpr unsigned kModeValues[] = {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};  // stereo::Mode

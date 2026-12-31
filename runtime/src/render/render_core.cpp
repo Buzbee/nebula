@@ -2936,7 +2936,7 @@ void RenderCore::render_frame_on_thread(FrameChunk& chunk) {
         // Its one picture, at its own step: the history starts over where it begins a newer shot (F5).
         core::WalkTime time;
         time.reset = picture_continuity_.picture(entry.snapshot.get(), 1.0f).reset;
-        render_stereo_ = kStereoBackend ? stereo_settings(get_render_config()) : stereo::Settings{};
+        render_stereo_ = stereo_settings(get_render_config());
         if (stereo::active(render_stereo_)) {
             // Stereoscopic 3D: the list is walked once for each eye, a picture each; the left one's slot is kept for the
             // present (the right one is the latest).
@@ -3049,7 +3049,6 @@ void RenderCore::render_frame_on_thread(FrameChunk& chunk) {
             galaxy::pacing::shows_still_run(presented_still_run(*selected_display));
         }
         handed_qpc = galaxy::qpc_now();
-#if NEBULA_STEREO_BACKEND
         {
             // The eyes: the left picture of this step's walks, the right the one presented (stereo_shape.h).
             const DisplayTexture* left = stereo::active(render_stereo_) && stereo_left_slot_
@@ -3057,7 +3056,6 @@ void RenderCore::render_frame_on_thread(FrameChunk& chunk) {
                                              : nullptr;
             renderer_.set_stereo(left != nullptr && left != selected_display ? render_stereo_ : stereo::Settings{}, left);
         }
-#endif
         renderer_.present(selected_display, !snapshot_path.empty());
         newest_hold_.presented(handed_qpc, galaxy::qpc_now(), game_step_ticks());
         if (!snapshot_path.empty()) {

@@ -217,15 +217,15 @@ float4 main(float4 pos : SV_Position) : SV_Target {
 // corner (origin_x, origin_y). The picture is drawn by a full-screen triangle whose uv spans it.
 constexpr char kStereoComposePs[] = R"HLSL(
 cbuffer C : register(b0) {
+#ifdef STEREO_PUSH_TRANSFORM
+    uint transform;  // Vulkan and Metal: the present's vertex shader reads this first, from the same constants
+#endif
     uint mode;
     uint origin_x;
     uint origin_y;
     float gamma_inv;
     float contrast;
     float black_floor;
-#ifdef STEREO_PUSH_TRANSFORM
-    uint transform;
-#endif
 };
 Texture2D left_eye : register(t0);
 Texture2D right_eye : register(t1);

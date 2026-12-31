@@ -43,6 +43,7 @@
 #include "galaxy/render/present_slots.h"
 #include "galaxy/render/renderer_common.h"
 #include "galaxy/render/scene_view.h"
+#include "galaxy/render/stereo_shape.h"
 #include "galaxy/render/window_owner.h"
 #include "galaxy/render_api.h"
 #include "galaxy/render/mod_post.h"
@@ -328,6 +329,12 @@ public:
     [[nodiscard]] bool draw_shown_frame_pass(const FramePassRequest& params, const DisplayTexture& shown, TextureStore& textures);
     // `black`: the frame is presented black (the pass clears; the display picture is not drawn).
     bool present(const DisplayTexture* source, bool capture_backbuffer = false, bool black = false);
+    // Stereoscopic 3D: the next presents show `left` (an eye's picture) and the present's source (the other eye) by
+    // `settings` (stereo_shape.h); a mode of Off or no left picture presents the source alone. Kept until set again.
+    void set_stereo(const stereo::Settings& settings, const DisplayTexture* left) noexcept {
+        stereo_ = settings;
+        stereo_left_ = left;
+    }
 
     [[nodiscard]] bool begin_output_scene(bool resolve_msaa_only = false);
     [[nodiscard]] bool begin_target_pass(std::uint64_t key, std::uint32_t width, std::uint32_t height);
@@ -855,6 +862,11 @@ private:
     bool scene_set_storage_ = false;  // create_scene_set: its colour takes the upscaler's output
     bool alt_scene_storage_ = false;
     bool present_black_ = false;
+    stereo::Settings stereo_{};
+    const DisplayTexture* stereo_left_ = nullptr;
+    // The two eyes into the target (stereo_shape.h): the present's mix, or each eye in its own half (full side by side).
+    void draw_stereo_picture(mtl::Object pass, mtl::Format format, const mtl::Texture& right,
+                             const galaxy::ContentViewport& content, float content_aspect);
     std::uint64_t motion_used_step_ = 0u;
     std::uint64_t output_scene_used_step_ = 0u;
     std::uint64_t wide_scene_used_step_ = 0u;

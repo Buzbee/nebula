@@ -1325,18 +1325,71 @@ void RendererMtl::blit_picture(mtl::Object pass, mtl::Format format, const mtl::
                  &area);
 }
 
+// The two eyes (the left picture kept from the step's first walk, `right` the one presented) by the Vulkan renderer's
+// compose shader. The constants start with the present vertex shader's transform (1: not turned).
+void RendererMtl::draw_stereo_picture(mtl::Object pass, mtl::Format format, const mtl::Texture& right,
+                                      const galaxy::ContentViewport& content, float content_aspect) {
+    const mtl::Texture* eyes[2] = {&*stereo_left_->texture, &right};
+    if (stereo_.swap_eyes) {
+        std::swap(eyes[0], eyes[1]);
+    }
+    UtilityKey key;
+    key.vertex = mtl::UtilityShader::PresentVs;
+    key.fragment = mtl::UtilityShader::StereoComposePs;
+    key.colors[0] = format;
+    key.color_count = 1u;
+    key.write_mask = static_cast<std::uint8_t>(kWriteAll);
+    const mtl::Object pipeline = utility_pipeline(key);
+    // kStereoBindings (utility_spirv_sources.h): the eyes at textures 0 and 1, the sampler at 2.
+    id<MTLRenderCommandEncoder> const encoder = pass_of(pass);
+    [encoder setFragmentTexture:texture_of(eyes[0]->texture) atIndex:0];
+    [encoder setFragmentTexture:texture_of(eyes[1]->texture) atIndex:1];
+    [encoder setFragmentSamplerState:(__bridge id<MTLSamplerState>)linear_clamp_ atIndex:2];
+    const std::uint32_t gamma_inv = std::bit_cast<std::uint32_t>(1.0f / std::clamp(stereo_.gamma, 1.0f, 2.0f));
+    const std::uint32_t contrast = std::bit_cast<std::uint32_t>(std::clamp(stereo_.ghost_contrast, 0.5f, 1.0f));
+    const std::uint32_t floor = std::bit_cast<std::uint32_t>(std::clamp(stereo_.black_floor, 0.0f, 0.2f));
+    const auto draw = [&](std::uint32_t mode, const galaxy::ContentViewport& area) {
+        const std::uint32_t constants[7] = {1u, mode, static_cast<std::uint32_t>(area.left),
+                                            static_cast<std::uint32_t>(area.top), gamma_inv, contrast, floor};
+        const gpu::Rect rect = gpu::rect(area.left, area.top, area.left + area.width, area.top + area.height);
+        utility_draw(pass, pipeline, DepthUse::None, layer_.width, layer_.height, rect, constants, sizeof(constants),
+                     nullptr, &rect);
+    };
+    if (stereo_.mode == stereo::Mode::SideBySideFull) {
+        const int window_half = static_cast<int>(layer_.width) / 2;
+        const int window_height = static_cast<int>(layer_.height);
+        for (int eye = 0; eye < 2; ++eye) {
+            galaxy::ContentViewport half = galaxy::fit_content_viewport(window_half, window_height, content_aspect);
+            if (half.width <= 0 || half.height <= 0) {
+                half = galaxy::ContentViewport{0, 0, window_half, window_height};
+            }
+            half.left += eye * window_half;
+            draw(eye == 0 ? 9u : 10u, half);
+        }
+    } else {
+        draw(static_cast<std::uint32_t>(stereo_.mode), content);
+    }
+}
+
 // The picture as the window shows it: black, then the picture in its content rectangle.
 void RendererMtl::draw_presented_picture(mtl::Object target, mtl::Format format, const mtl::Texture& picture,
                                          const galaxy::ContentViewport& content, bool) {
     const gpu::Rect area = gpu::rect(content.left, content.top, content.left + content.width, content.top + content.height);
     // The post chain's passes before the target's own: the picture scaled (and sharpened) to its size on screen.
+    // Stereoscopic 3D mixes the two eyes itself, without the post chain; not into an HDR layer.
+    const bool stereo_shown = !present_black_ && !layer_.hdr && stereo::active(stereo_) && stereo_left_ != nullptr &&
+                              stereo_left_->texture;
     mtl::PostProcessor::PresentStep step{};
-    if (post_.ready() && !present_black_) {
+    if (post_.ready() && !present_black_ && !stereo_shown) {
         step = post_.prepare_present(commands_, picture, picture.width, picture.height, static_cast<unsigned>(content.width),
                                      static_cast<unsigned>(content.height), format, layer_.hdr);
     }
     const mtl::Object pass = begin_color_pass(target, true, "present");
-    if (step.pipeline != nullptr) {
+    if (stereo_shown) {
+        // Full side by side fits each half on its own, to the picture's own aspect.
+        const float aspect = content.height > 0 ? static_cast<float>(content.width) / static_cast<float>(content.height) : 1.0f;
+        draw_stereo_picture(pass, format, picture, content, aspect);
+    } else if (step.pipeline != nullptr) {
         post_.finish_present(pass, step, area, layer_.hdr ? hdr_output_ : PostOutput{});
     } else if (!present_black_) {
         blit_picture(pass, format, picture, layer_.width, layer_.height, area);
