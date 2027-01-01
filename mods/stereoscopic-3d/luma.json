@@ -1,0 +1,88 @@
+{
+  "format": "1.2",
+  "id": "stereoscopic-3d",
+  "version": "0.1.0",
+  "name": "Stereoscopic 3D",
+  "summary": "Stereoscopic 3D: side by side, top and bottom, anaglyph and interlaced screens.",
+  "authors": [
+    "Buzbee"
+  ],
+  "game": {
+    "id": "RMG",
+    "regions": [
+      "RMGE01",
+      "RMGP01",
+      "RMGJ01",
+      "RMGK01"
+    ]
+  },
+  "nebula": ">=2.0.1",
+  "code": {
+    "platforms": [
+      "windows-x64",
+      "linux-x64",
+      "linux-arm64",
+      "macos-arm64",
+      "macos-x64",
+      "android-arm64",
+      "android-x64"
+    ]
+  },
+  "options": [
+    {
+      "key": "mode",
+      "kind": "choice",
+      "name": "3D mode",
+      "default": "off",
+      "values": [
+        "off",
+        "half_sbs",
+        "half_tab",
+        "full_sbs",
+        "anaglyph",
+        "rows",
+        "columns",
+        "checker"
+      ],
+      "value_names": {
+        "off": "Off",
+        "half_sbs": "Half side by side",
+        "half_tab": "Half top and bottom",
+        "full_sbs": "Full side by side",
+        "anaglyph": "Anaglyph",
+        "rows": "Row interlaced",
+        "columns": "Column interlaced",
+        "checker": "Checkerboard"
+      },
+      "help": "Full side by side draws the scene twice and needs a screen twice as wide."
+    },
+    {
+      "key": "separation",
+      "kind": "number",
+      "name": "Depth",
+      "default": 20,
+      "min": 5,
+      "max": 60,
+      "step": 5,
+      "display": "slider",
+      "help": "How deep the picture looks, in tenths of a percent of the width."
+    },
+    {
+      "key": "convergence",
+      "kind": "number",
+      "name": "Screen distance",
+      "default": 1500,
+      "min": 200,
+      "max": 6000,
+      "step": 100,
+      "display": "slider",
+      "help": "What stands at the screen. Nearer things come out of it."
+    },
+    {
+      "key": "swap",
+      "kind": "toggle",
+      "name": "Swap eyes",
+      "default": false
+    }
+  ]
+}

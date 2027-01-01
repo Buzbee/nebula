@@ -1,0 +1,106 @@
+// Stereoscopic 3D as a mod.
+//
+// Every layout but full side by side is made from the game's one picture and its depth (post/stereo). Side by side and
+// top and bottom run on the finished picture, so each eye gets the HUD. The others run before the HUD, which then
+// stands flat at the screen's depth.
+//
+// Full side by side draws the scene twice with viewport views, one camera for each eye, for a screen or window twice
+// as wide as one eye's picture. The HUD is drawn once over the whole screen there.
+use svc.draw
+use svc.draw.post
+use svc.draw.view
+use svc.viewport
+
+option mode: text
+option separation: int
+option convergence: int
+option swap: bool
+
+var program: post.Program? = none
+var left: viewport.Region? = none
+var right: viewport.Region? = none
+var changed = true
+
+fn layout_number() -> f32 {
+    if mode == "half_tab" { return 1.0 }
+    if mode == "anaglyph" { return 2.0 }
+    if mode == "rows" { return 3.0 }
+    if mode == "columns" { return 4.0 }
+    if mode == "checker" { return 5.0 }
+    return 0.0
+}
+
+fn close_views() {
+    if let v = left { viewport.remove(v) }
+    if let v = right { viewport.remove(v) }
+    left = none
+    right = none
+}
+
+// Separation is the option's tenths of a percent of one eye's width.
+fn far_parallax() -> f32 {
+    return separation as f32 / 1000.0
+}
+
+fn apply_depth() {
+    if program == none { program = post.program("stereo") }
+    guard let p = program else { return }
+    let packed = mode == "half_sbs" or mode == "half_tab"
+    let stage = if packed { post.Stage.Frame } else { post.Stage.World }
+    post.set(stage, p)
+    let flip: f32 = if swap { 1.0 } else { 0.0 }
+    post.params(stage, [layout_number(), far_parallax(), convergence as f32, flip])
+}
+
+// Each frame: the two eyes beside the game's camera, both looking the same way, with the lens shifted so that what
+// stands at the convergence distance is at the screen.
+fn aim() {
+    if left == none { left = viewport.add(viewport.Rect { x: 0.0, y: 0.0, w: 0.5, h: 1.0 }) }
+    if right == none { right = viewport.add(viewport.Rect { x: 0.5, y: 0.0, w: 0.5, h: 1.0 }) }
+    guard let l = left, let r = right else { return }
+
+    var fov: f32 = 45.0
+    if let director = MR::getCameraDirector() {
+        if let man = director.getCurrentCameraMan() {
+            fov = CameraLocalUtil::getFovy(man)
+        }
+    }
+    let eye = MR::getCamPos()
+    let at = MR::getCameraWatchPos()
+    let up = MR::getCamYdir()
+
+    let screen = draw.screen()
+    let aspect = screen.w / screen.h * 0.5
+    let angle = fov * 0.5 * 0.0174533
+    let tangent = sin(angle) / cos(angle) * aspect
+    let distance = far_parallax() * 2.0 * convergence as f32 * tangent
+    let flip: f32 = if swap { -1.0 } else { 1.0 }
+    let side = normal(cross(at - eye, up)) * (distance * 0.5 * flip)
+    let shift = far_parallax() * 0.5 * flip
+
+    viewport.set_eye(l, view.Eye { eye: eye - side, at: at - side, up: up, fov_y: fov })
+    viewport.set_eye(r, view.Eye { eye: eye + side, at: at + side, up: up, fov_y: fov })
+    viewport.set_lens_shift(l, 0.0 - shift, 0.0)
+    viewport.set_lens_shift(r, shift, 0.0)
+}
+
+on option mode { changed = true }
+on option separation { changed = true }
+on option convergence { changed = true }
+on option swap { changed = true }
+
+on frame {
+    if changed {
+        changed = false
+        // Freeing the program empties the stage that ran it.
+        if let p = program {
+            post.program_free(p)
+            program = none
+        }
+        if mode != "full_sbs" {
+            close_views()
+            if mode != "off" { apply_depth() }
+        }
+    }
+    if mode == "full_sbs" and holds("stage") { aim() }
+}
